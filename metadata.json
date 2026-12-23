@@ -1,0 +1,6 @@
+{
+  "name": "Akatsuki Blade",
+  "description": "A crisp 16-bit anime pixel fighting game with four distinct fighters, three atmospheric stages, chain combos, dashes, projectiles, and cinematic super arts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,417 @@
+{
+  "entities": {
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "Private PII document strictly owned by a single user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "createdAt", "updatedAt"]
+    },
+    "PlayerProfile": {
+      "title": "PlayerProfile",
+      "description": "Public non-PII fighter profile searchable by friend code.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 24
+        },
+        "friendCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{6}$"
+        },
+        "favoriteFighter": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 24,
+          "pattern": "^[a-z]+$"
+        },
+        "wins": {
+          "type": "integer"
+        },
+        "losses": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["online", "in_match", "offline"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "friendCode",
+        "favoriteFighter",
+        "wins",
+        "losses",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FriendCode": {
+      "title": "FriendCode",
+      "description": "Unique 6-character code mapping to a user profile UID.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{6}$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["code", "uid", "createdAt"]
+    },
+    "FriendRequest": {
+      "title": "FriendRequest",
+      "description": "Friend request sent from one player to another.",
+      "type": "object",
+      "properties": {
+        "fromUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "toUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fromName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 24
+        },
+        "toName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 24
+        },
+        "fromCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{6}$"
+        },
+        "toCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{6}$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "accepted", "declined"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "fromUid",
+        "toUid",
+        "fromName",
+        "toName",
+        "fromCode",
+        "toCode",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Friendship": {
+      "title": "Friendship",
+      "description": "Confirmed bidirectional friendship between two players.",
+      "type": "object",
+      "properties": {
+        "uidA": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uidB": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "members": {
+          "type": "array",
+          "description": "Exactly 2 sorted member UIDs."
+        },
+        "nameA": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 24
+        },
+        "nameB": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 24
+        },
+        "codeA": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{6}$"
+        },
+        "codeB": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{6}$"
+        },
+        "requestId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 260,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uidA",
+        "uidB",
+        "members",
+        "nameA",
+        "nameB",
+        "codeA",
+        "codeB",
+        "requestId",
+        "createdAt"
+      ]
+    },
+    "MatchInvite": {
+      "title": "MatchInvite",
+      "description": "Direct online 1v1 challenge invite linked to a WebSocket room code.",
+      "type": "object",
+      "properties": {
+        "fromUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "toUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fromName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 24
+        },
+        "toName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 24
+        },
+        "roomCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{6}$"
+        },
+        "stageId": {
+          "type": "string",
+          "enum": ["shrine", "bamboo", "bridge", "mirror"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "accepted", "declined", "expired"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "fromUid",
+        "toUid",
+        "fromName",
+        "toName",
+        "roomCode",
+        "stageId",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MatchRecord": {
+      "title": "MatchRecord",
+      "description": "Summary record of a finished online 1v1 match.",
+      "type": "object",
+      "properties": {
+        "matchId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "player1Uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "player2Uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "members": {
+          "type": "array",
+          "description": "Exactly 2 participant UIDs."
+        },
+        "player1Name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 24
+        },
+        "player2Name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 24
+        },
+        "fighter1": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 24,
+          "pattern": "^[a-z]+$"
+        },
+        "fighter2": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 24,
+          "pattern": "^[a-z]+$"
+        },
+        "winnerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "roomCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{6}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "matchId",
+        "player1Uid",
+        "player2Uid",
+        "members",
+        "player1Name",
+        "player2Name",
+        "fighter1",
+        "fighter2",
+        "winnerUid",
+        "roomCode",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/usersPrivate/{uid}": {
+      "schema": { "$ref": "UserPrivate" },
+      "description": "Owner-only PII record storing user email."
+    },
+    "/profiles/{uid}": {
+      "schema": { "$ref": "PlayerProfile" },
+      "description": "Public fighter profiles with no email or PII."
+    },
+    "/friendCodes/{code}": {
+      "schema": { "$ref": "FriendCode" },
+      "description": "Exact lookup index mapping 6-char friend codes to user UIDs."
+    },
+    "/friendRequests/{requestId}": {
+      "schema": { "$ref": "FriendRequest" },
+      "description": "Pending and resolved friend requests between two players."
+    },
+    "/friends/{friendshipId}": {
+      "schema": { "$ref": "Friendship" },
+      "description": "Accepted friendships strictly scoped to the two members."
+    },
+    "/matchInvites/{inviteId}": {
+      "schema": { "$ref": "MatchInvite" },
+      "description": "Live 1v1 challenge invites linked to a WebSocket room code."
+    },
+    "/matchHistory/{matchId}": {
+      "schema": { "$ref": "MatchRecord" },
+      "description": "Finished online 1v1 match history visible only to participants."
+    }
+  }
+}

@@ -1,0 +1,849 @@
+import { useState } from 'react';
+import {
+  Check,
+  Copy,
+  History,
+  LogOut,
+  Plus,
+  Send,
+  Swords,
+  Trash2,
+  UserPlus,
+  Users,
+  Wifi,
+  WifiOff,
+  X,
+} from 'lucide-react';
+import { FIGHTERS, getFighterConfig } from '../game/fighters';
+import { FighterId, StageId, STAGES } from '../game/types';
+import { OnlineRoomState } from '../online/netTypes';
+import {
+  FriendRequestDoc,
+  FriendshipDoc,
+  MatchInviteDoc,
+  MatchRecordDoc,
+  PlayerProfile,
+} from '../online/socialService';
+import { PixelCanvasPortrait } from './PixelCanvasPortrait';
+
+interface OnlineHubModalProps {
+  authReady: boolean;
+  signingIn: boolean;
+  profile: PlayerProfile | null;
+  wsStatus: 'disconnected' | 'connecting' | 'connected';
+  room: OnlineRoomState | null;
+  yourSlot: 0 | 1 | null;
+  lobbyError: string | null;
+  friends: FriendshipDoc[];
+  friendRequests: FriendRequestDoc[];
+  matchInvites: MatchInviteDoc[];
+  matchHistory: MatchRecordDoc[];
+  selectedFighter: FighterId;
+  selectedStage: StageId;
+  onSignIn: () => void;
+  onSignOut: () => void;
+  onUpdateName: (name: string) => Promise<void>;
+  onSendFriendRequest: (code: string) => Promise<{ ok: boolean; message: string }>;
+  onAcceptRequest: (req: FriendRequestDoc) => Promise<void>;
+  onDeclineRequest: (reqId: string) => Promise<void>;
+  onCancelRequest: (reqId: string) => Promise<void>;
+  onRemoveFriend: (f: FriendshipDoc) => Promise<void>;
+  onQuickMatch: () => void;
+  onCreateRoom: (isPublic: boolean) => void;
+  onJoinRoom: (code: string) => void;
+  onLeaveRoom: () => void;
+  onSelectFighter: (id: FighterId) => void;
+  onSelectStage: (id: StageId) => void;
+  onToggleReady: (ready: boolean) => void;
+  onInviteFriend: (friendUid: string, friendName: string) => Promise<void>;
+  onAcceptInvite: (inv: MatchInviteDoc) => Promise<void>;
+  onDeclineInvite: (invId: string) => Promise<void>;
+  onClose: () => void;
+}
+
+type HubTab = 'arena' | 'friends' | 'history';
+
+export function OnlineHubModal({
+  authReady,
+  signingIn,
+  profile,
+  wsStatus,
+  room,
+  yourSlot,
+  lobbyError,
+  friends,
+  friendRequests,
+  matchInvites,
+  matchHistory,
+  selectedFighter,
+  selectedStage,
+  onSignIn,
+  onSignOut,
+  onUpdateName,
+  onSendFriendRequest,
+  onAcceptRequest,
+  onDeclineRequest,
+  onCancelRequest,
+  onRemoveFriend,
+  onQuickMatch,
+  onCreateRoom,
+  onJoinRoom,
+  onLeaveRoom,
+  onSelectFighter,
+  onSelectStage,
+  onToggleReady,
+  onInviteFriend,
+  onAcceptInvite,
+  onDeclineInvite,
+  onClose,
+}: OnlineHubModalProps) {
+  const [tab, setTab] = useState<HubTab>('arena');
+  const [joinCodeInput, setJoinCodeInput] = useState('');
+  const [friendCodeInput, setFriendCodeInput] = useState('');
+  const [friendMsg, setFriendMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState(profile?.displayName ?? '');
+  const [invitedUid, setInvitedUid] = useState<string | null>(null);
+
+  const incomingRequests = profile ? friendRequests.filter((r) => r.toUid === profile.uid) : [];
+  const outgoingRequests = profile ? friendRequests.filter((r) => r.fromUid === profile.uid) : [];
+  const incomingInvites = profile ? matchInvites.filter((inv) => inv.toUid === profile.uid) : [];
+
+  const copyText = (key: string, text: string) => {
+    void navigator.clipboard?.writeText(text).then(() => {
+      setCopiedKey(key);
+      window.setTimeout(() => setCopiedKey(null), 1600);
+    });
+  };
+
+  const handleAddFriend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await onSendFriendRequest(friendCodeInput);
+    setFriendMsg({ ok: res.ok, text: res.message });
+    if (res.ok) setFriendCodeInput('');
+  };
+
+  const handleSaveName = async () => {
+    if (nameDraft.trim().length < 2) return;
+    await onUpdateName(nameDraft.trim());
+    setEditingName(false);
+  };
+
+  const myReady = room && yourSlot !== null ? Boolean(room.players[yourSlot]?.ready) : false;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-3 sm:p-5"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Online 1v1 Arena and Friends"
+    >
+      <div
+        className="relative flex flex-col w-full max-w-5xl max-h-[92vh] bg-[#140d1a] border-2 border-amber-300/50 shadow-2xl overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="shrink-0 bg-[#0f0915] border-b border-white/10 px-4 py-3 sm:px-6 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <Swords className="w-5 h-5 text-rose-400 shrink-0" />
+            <div className="min-w-0">
+              <h2 className="font-display text-2xl font-extrabold tracking-wide text-white leading-none truncate">
+                Online 1v1 &amp; Friends
+              </h2>
+              <div className="flex items-center gap-2 text-[11px] text-stone-400 mt-0.5">
+                {wsStatus === 'connected' ? (
+                  <span className="inline-flex items-center gap-1 text-emerald-300 font-semibold">
+                    <Wifi className="w-3 h-3" /> Live Server Connected
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-stone-400">
+                    <WifiOff className="w-3 h-3" /> {wsStatus === 'connecting' ? 'Connecting…' : 'Offline'}
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {profile && (
+              <button
+                onClick={onSignOut}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-stone-300 hover:text-white border border-white/15 hover:border-rose-400/60 transition-colors cursor-pointer"
+                title="Sign out"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Sign Out</span>
+              </button>
+            )}
+            <button
+              onClick={onClose}
+              className="p-1.5 text-stone-300 hover:text-white border border-white/15 hover:border-amber-300/60 transition-colors cursor-pointer"
+              aria-label="Close online hub"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Not Signed In Gate */}
+        {!profile ? (
+          <div className="flex-1 flex flex-col items-center justify-center p-8 text-center gap-5">
+            <div className="w-16 h-16 border-2 border-amber-300/60 bg-[#1e122b] flex items-center justify-center">
+              <Users className="w-8 h-8 text-amber-300" />
+            </div>
+            <div className="max-w-md">
+              <h3 className="font-display text-3xl font-extrabold text-white">
+                Battle Real Players Online
+              </h3>
+              <p className="mt-2 text-sm text-stone-300 leading-relaxed">
+                Sign in with Google to get your unique 6-character Friend Code, add friends, send live 1v1 invites, queue Quick Match, and save your win/loss record.
+              </p>
+            </div>
+            <button
+              onClick={onSignIn}
+              disabled={!authReady || signingIn}
+              className="inline-flex items-center gap-2.5 bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white font-display text-2xl font-extrabold tracking-wide px-8 py-3 border-2 border-amber-200/80 shadow-[0_5px_0_#520a18] transition-all cursor-pointer"
+            >
+              <Swords className="w-5 h-5" />
+              <span>{signingIn ? 'Signing in…' : 'Sign In with Google'}</span>
+            </button>
+          </div>
+        ) : (
+          <>
+            {/* Profile Bar + Navigation Tabs */}
+            <div className="shrink-0 bg-[#170f22] border-b border-white/10 px-4 py-2.5 sm:px-6 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-3 min-w-0">
+                <div className="w-10 h-10 border border-amber-300/60 bg-black overflow-hidden shrink-0">
+                  <PixelCanvasPortrait
+                    fighterId={profile.favoriteFighter || 'goku'}
+                    facing={1}
+                    size={40}
+                    className="w-full h-full"
+                  />
+                </div>
+                <div className="min-w-0">
+                  {editingName ? (
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        value={nameDraft}
+                        onChange={(e) => setNameDraft(e.target.value)}
+                        maxLength={24}
+                        className="px-2 py-0.5 text-sm bg-black border border-amber-300/60 text-white w-36 focus:outline-none"
+                      />
+                      <button
+                        onClick={() => void handleSaveName()}
+                        className="px-2 py-0.5 text-xs font-bold bg-emerald-600 text-white cursor-pointer"
+                      >
+                        Save
+                      </button>
+                      <button
+                        onClick={() => setEditingName(false)}
+                        className="px-2 py-0.5 text-xs text-stone-300 border border-white/20 cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <span className="font-display text-xl font-extrabold text-white leading-none truncate">
+                        {profile.displayName}
+                      </span>
+                      <button
+                        onClick={() => {
+                          setNameDraft(profile.displayName);
+                          setEditingName(true);
+                        }}
+                        className="text-[10px] text-amber-300 hover:underline cursor-pointer"
+                      >
+                        Edit
+                      </button>
+                    </div>
+                  )}
+                  <div className="flex items-center gap-2 text-xs text-stone-300 mt-0.5">
+                    <span className="font-mono-num text-emerald-300 font-bold">{profile.wins}W</span>
+                    <span>/</span>
+                    <span className="font-mono-num text-rose-300 font-bold">{profile.losses}L</span>
+                    <span aria-hidden="true">·</span>
+                    <button
+                      onClick={() => copyText('friendCode', profile.friendCode)}
+                      className="inline-flex items-center gap-1 font-mono-num text-amber-200 hover:text-white cursor-pointer"
+                      title="Copy your friend code"
+                    >
+                      <span>Code: {profile.friendCode}</span>
+                      {copiedKey === 'friendCode' ? (
+                        <Check className="w-3 h-3 text-emerald-300" />
+                      ) : (
+                        <Copy className="w-3 h-3" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="inline-flex border border-white/15 bg-black/40 p-0.5">
+                <button
+                  onClick={() => setTab('arena')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold tracking-wide cursor-pointer ${
+                    tab === 'arena' ? 'bg-rose-600 text-white' : 'text-stone-300 hover:text-white'
+                  }`}
+                >
+                  <Swords className="w-3.5 h-3.5" />
+                  <span>1v1 Arena</span>
+                  {incomingInvites.length > 0 && (
+                    <span className="px-1 bg-amber-400 text-black text-[9px] font-bold">
+                      {incomingInvites.length}
+                    </span>
+                  )}
+                </button>
+                <button
+                  onClick={() => setTab('friends')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold tracking-wide cursor-pointer ${
+                    tab === 'friends' ? 'bg-rose-600 text-white' : 'text-stone-300 hover:text-white'
+                  }`}
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  <span>Friends ({friends.length})</span>
+                  {incomingRequests.length > 0 && (
+                    <span className="px-1 bg-amber-400 text-black text-[9px] font-bold">
+                      {incomingRequests.length}
+                    </span>
+                  )}
+                </button>
+                <button
+                  onClick={() => setTab('history')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold tracking-wide cursor-pointer ${
+                    tab === 'history' ? 'bg-rose-600 text-white' : 'text-stone-300 hover:text-white'
+                  }`}
+                >
+                  <History className="w-3.5 h-3.5" />
+                  <span>History</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Body */}
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+              {lobbyError && (
+                <div className="border border-rose-400/70 bg-rose-950/60 px-3 py-2 text-xs text-rose-100 font-semibold">
+                  {lobbyError}
+                </div>
+              )}
+
+              {/* Incoming Live 1v1 Invites Banner */}
+              {incomingInvites.length > 0 && (
+                <div className="border-2 border-amber-400/75 bg-amber-950/40 p-3 space-y-2">
+                  <div className="font-pixel text-[9px] text-amber-300 uppercase tracking-widest">
+                    Incoming 1v1 Challenge!
+                  </div>
+                  {incomingInvites.map((inv) => (
+                    <div
+                      key={inv.id}
+                      className="flex flex-wrap items-center justify-between gap-2 bg-black/45 border border-white/15 px-3 py-2"
+                    >
+                      <div className="text-sm text-white">
+                        <strong className="text-amber-200">{inv.fromName}</strong> challenged you!{' '}
+                        <span className="text-xs text-stone-400 font-mono-num">Room {inv.roomCode}</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => {
+                            void onAcceptInvite(inv);
+                            setTab('arena');
+                          }}
+                          className="px-3 py-1 text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
+                        >
+                          Accept &amp; Join
+                        </button>
+                        <button
+                          onClick={() => void onDeclineInvite(inv.id)}
+                          className="px-2.5 py-1 text-xs font-semibold text-stone-300 border border-white/20 hover:text-white cursor-pointer"
+                        >
+                          Decline
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* TAB: 1V1 ARENA */}
+              {tab === 'arena' && (
+                <>
+                  {!room ? (
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                      <div className="border-2 border-rose-500/70 bg-[#1b1126] p-4 flex flex-col justify-between gap-4">
+                        <div>
+                          <div className="font-pixel text-[8px] text-rose-300 uppercase">Instant Matchmaking</div>
+                          <h3 className="font-display text-2xl font-extrabold text-white mt-1">
+                            Quick Match
+                          </h3>
+                          <p className="text-xs text-stone-300 mt-1 leading-relaxed">
+                            Jump into an open public 1v1 lobby or host one while another fighter joins.
+                          </p>
+                        </div>
+                        <button
+                          onClick={onQuickMatch}
+                          className="w-full py-2.5 bg-rose-600 hover:bg-rose-500 text-white font-display text-xl font-extrabold tracking-wide border border-amber-200/70 cursor-pointer"
+                        >
+                          Find Opponent
+                        </button>
+                      </div>
+
+                      <div className="border-2 border-amber-400/60 bg-[#1b1126] p-4 flex flex-col justify-between gap-4">
+                        <div>
+                          <div className="font-pixel text-[8px] text-amber-300 uppercase">Private Duel</div>
+                          <h3 className="font-display text-2xl font-extrabold text-white mt-1">
+                            Host Room
+                          </h3>
+                          <p className="text-xs text-stone-300 mt-1 leading-relaxed">
+                            Create a private 6-character room code to invite friends directly from your Friends list.
+                          </p>
+                        </div>
+                        <button
+                          onClick={() => onCreateRoom(false)}
+                          className="w-full py-2.5 bg-amber-500 hover:bg-amber-400 text-[#140d1a] font-display text-xl font-extrabold tracking-wide cursor-pointer"
+                        >
+                          Create Private Room
+                        </button>
+                      </div>
+
+                      <div className="border-2 border-sky-400/60 bg-[#1b1126] p-4 flex flex-col justify-between gap-4">
+                        <div>
+                          <div className="font-pixel text-[8px] text-sky-300 uppercase">Have a Code?</div>
+                          <h3 className="font-display text-2xl font-extrabold text-white mt-1">
+                            Join Room
+                          </h3>
+                          <p className="text-xs text-stone-300 mt-1">
+                            Enter your friend&apos;s 6-character room code.
+                          </p>
+                        </div>
+                        <div className="flex gap-1.5">
+                          <input
+                            value={joinCodeInput}
+                            onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase().slice(0, 6))}
+                            placeholder="AB12CD"
+                            className="flex-1 min-w-0 px-2.5 py-2 bg-black/70 border border-white/25 font-mono-num text-sm uppercase tracking-widest text-white focus:outline-none focus:border-sky-400"
+                          />
+                          <button
+                            onClick={() => onJoinRoom(joinCodeInput)}
+                            disabled={joinCodeInput.length !== 6}
+                            className="px-4 py-2 bg-sky-500 hover:bg-sky-400 disabled:opacity-45 text-[#09121e] font-display text-lg font-extrabold cursor-pointer"
+                          >
+                            Join
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    /* ACTIVE ROOM LOBBY */
+                    <div className="space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-2 border-amber-300/60 bg-[#1b1027] px-4 py-3">
+                        <div className="flex flex-wrap items-center gap-3">
+                          <span className="font-pixel text-[8px] px-2 py-1 bg-rose-600 text-white uppercase">
+                            {room.isPublic ? 'PUBLIC MATCH' : 'PRIVATE ROOM'}
+                          </span>
+                          <button
+                            onClick={() => copyText('roomCode', room.roomCode)}
+                            className="inline-flex items-center gap-1.5 font-mono-num text-lg font-bold tracking-widest text-amber-200 hover:text-white cursor-pointer"
+                          >
+                            <span>{room.roomCode}</span>
+                            {copiedKey === 'roomCode' ? (
+                              <Check className="w-4 h-4 text-emerald-300" />
+                            ) : (
+                              <Copy className="w-4 h-4" />
+                            )}
+                          </button>
+                          <span className="text-xs text-stone-400">
+                            {room.players[1] ? 'Both fighters joined — ready up!' : 'Waiting for opponent…'}
+                          </span>
+                        </div>
+                        <button
+                          onClick={onLeaveRoom}
+                          className="px-3 py-1.5 text-xs font-bold text-stone-200 border border-white/25 hover:border-rose-400 hover:text-rose-200 cursor-pointer"
+                        >
+                          Leave Room
+                        </button>
+                      </div>
+
+                      {/* P1 vs P2 Slots */}
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {([0, 1] as const).map((slot) => {
+                          const p = room.players[slot];
+                          const isMe = slot === yourSlot;
+                          const cfg = p ? getFighterConfig(p.fighterId) : null;
+                          return (
+                            <div
+                              key={slot}
+                              className={`border-2 p-3 flex items-center gap-3 ${
+                                p?.ready
+                                  ? 'border-emerald-400 bg-emerald-950/25'
+                                  : isMe
+                                    ? 'border-rose-500 bg-[#1a1024]'
+                                    : 'border-white/20 bg-[#130c1c]'
+                              }`}
+                            >
+                              <div className="w-16 h-16 border border-white/25 bg-black overflow-hidden shrink-0 flex items-center justify-center">
+                                {cfg ? (
+                                  <PixelCanvasPortrait
+                                    fighterId={cfg.id}
+                                    facing={slot === 0 ? 1 : -1}
+                                    size={64}
+                                    className="w-full h-full"
+                                  />
+                                ) : (
+                                  <Users className="w-6 h-6 text-stone-600" />
+                                )}
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-2 text-[10px]">
+                                  <span
+                                    className={`font-pixel px-1.5 py-0.5 text-white ${
+                                      slot === 0 ? 'bg-rose-600' : 'bg-sky-600'
+                                    }`}
+                                  >
+                                    {slot === 0 ? 'HOST · P1' : 'GUEST · P2'}
+                                  </span>
+                                  {isMe && <span className="text-amber-300 font-bold">YOU</span>}
+                                </div>
+                                <div className="font-display text-2xl font-extrabold text-white truncate mt-1">
+                                  {p ? p.displayName : 'Waiting for fighter…'}
+                                </div>
+                                <div className="text-xs text-stone-300 flex items-center gap-2">
+                                  <span>{cfg ? cfg.name : 'Open slot'}</span>
+                                  {p && (
+                                    <span
+                                      className={`font-bold uppercase text-[10px] ${
+                                        p.ready ? 'text-emerald-300' : 'text-amber-200'
+                                      }`}
+                                    >
+                                      · {p.ready ? 'READY' : 'Selecting…'}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {/* Quick Invite Friends Inside Room */}
+                      {!room.players[1] && friends.length > 0 && (
+                        <div className="border border-white/15 bg-black/35 p-3">
+                          <div className="font-pixel text-[8px] text-amber-300 uppercase mb-2">
+                            Invite a Friend to Room {room.roomCode}
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            {friends.map((fr) => {
+                              const friendUid = fr.uidA === profile.uid ? fr.uidB : fr.uidA;
+                              const friendName = fr.uidA === profile.uid ? fr.nameB : fr.nameA;
+                              const sent = invitedUid === friendUid;
+                              return (
+                                <button
+                                  key={fr.id}
+                                  onClick={() => {
+                                    void onInviteFriend(friendUid, friendName);
+                                    setInvitedUid(friendUid);
+                                    window.setTimeout(() => setInvitedUid(null), 2500);
+                                  }}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold bg-[#241634] border border-amber-300/45 text-amber-200 hover:bg-[#311d47] cursor-pointer"
+                                >
+                                  <Send className="w-3 h-3" />
+                                  <span>{sent ? `Invited ${friendName}!` : friendName}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Fighter Picker (All 20 Legends unlocked for fair online 1v1!) */}
+                      <div>
+                        <div className="text-xs font-semibold text-stone-300 mb-1.5">
+                          Pick Your Fighter (All Legends Available Online)
+                        </div>
+                        <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
+                          {FIGHTERS.map((f) => {
+                            const active = selectedFighter === f.id;
+                            return (
+                              <button
+                                key={f.id}
+                                onClick={() => onSelectFighter(f.id)}
+                                className={`flex items-center gap-1.5 p-1.5 border text-left transition-colors cursor-pointer ${
+                                  active
+                                    ? 'bg-[#2a173d] border-amber-300 text-white'
+                                    : 'bg-[#150e1f] border-white/15 text-stone-300 hover:border-white/40'
+                                }`}
+                              >
+                                <div className="w-8 h-8 border border-white/25 bg-black overflow-hidden shrink-0">
+                                  <PixelCanvasPortrait
+                                    fighterId={f.id}
+                                    facing={1}
+                                    size={32}
+                                    className="w-full h-full"
+                                  />
+                                </div>
+                                <span className="font-display text-sm font-bold leading-none truncate">
+                                  {f.name}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Stage Picker + Ready Button */}
+                      <div className="flex flex-wrap items-end justify-between gap-3 pt-2 border-t border-white/10">
+                        <div>
+                          <div className="text-xs font-semibold text-stone-300 mb-1.5">
+                            Arena {yourSlot === 0 ? '(Host picks)' : '(Selected by Host)'}
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            {STAGES.map((st) => {
+                              const active = room.stageId === st.id || (yourSlot === 0 && selectedStage === st.id);
+                              return (
+                                <button
+                                  key={st.id}
+                                  disabled={yourSlot !== 0}
+                                  onClick={() => onSelectStage(st.id)}
+                                  className={`px-3 py-1.5 text-xs font-bold border transition-colors ${
+                                    active
+                                      ? 'border-amber-300 bg-amber-400/20 text-amber-200'
+                                      : 'border-white/15 bg-black/40 text-stone-300'
+                                  } ${yourSlot === 0 ? 'cursor-pointer hover:border-white/50' : 'opacity-70'}`}
+                                >
+                                  {st.name}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <button
+                          onClick={() => onToggleReady(!myReady)}
+                          disabled={!room.players[1]}
+                          className={`px-8 py-3 font-display text-2xl font-extrabold tracking-wide border-2 transition-all cursor-pointer disabled:opacity-40 ${
+                            myReady
+                              ? 'bg-emerald-600 border-emerald-200 text-white'
+                              : 'bg-rose-600 hover:bg-rose-500 border-amber-200/80 text-white'
+                          }`}
+                        >
+                          {myReady ? 'Ready ✓ (Click to Cancel)' : 'Ready Up!'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {/* TAB: FRIENDS */}
+              {tab === 'friends' && (
+                <div className="space-y-4">
+                  {/* Add Friend by Code */}
+                  <form
+                    onSubmit={(e) => void handleAddFriend(e)}
+                    className="border-2 border-amber-300/45 bg-[#1a1126] p-3.5 flex flex-wrap items-end gap-3"
+                  >
+                    <div className="flex-1 min-w-[200px]">
+                      <label className="font-pixel text-[8px] text-amber-300 uppercase block mb-1.5">
+                        Add Friend by 6-Character Code
+                      </label>
+                      <input
+                        value={friendCodeInput}
+                        onChange={(e) => setFriendCodeInput(e.target.value.toUpperCase().slice(0, 6))}
+                        placeholder="Enter Friend Code (e.g. AK7X2P)"
+                        className="w-full px-3 py-2 bg-black/70 border border-white/25 font-mono-num text-sm uppercase tracking-widest text-white focus:outline-none focus:border-amber-300"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={friendCodeInput.length !== 6}
+                      className="inline-flex items-center gap-1.5 px-5 py-2 bg-amber-400 hover:bg-amber-300 disabled:opacity-45 text-[#140d1a] font-display text-xl font-extrabold cursor-pointer"
+                    >
+                      <UserPlus className="w-4 h-4" />
+                      <span>Send Request</span>
+                    </button>
+                    {friendMsg && (
+                      <div
+                        className={`w-full text-xs font-semibold ${
+                          friendMsg.ok ? 'text-emerald-300' : 'text-rose-300'
+                        }`}
+                      >
+                        {friendMsg.text}
+                      </div>
+                    )}
+                  </form>
+
+                  {/* Incoming Requests */}
+                  {incomingRequests.length > 0 && (
+                    <div className="space-y-2">
+                      <h4 className="font-pixel text-[9px] text-emerald-300 uppercase">
+                        Incoming Friend Requests ({incomingRequests.length})
+                      </h4>
+                      {incomingRequests.map((req) => (
+                        <div
+                          key={req.id}
+                          className="flex flex-wrap items-center justify-between gap-2 border border-emerald-400/50 bg-emerald-950/25 px-3.5 py-2.5"
+                        >
+                          <div>
+                            <div className="font-display text-lg font-bold text-white leading-none">
+                              {req.fromName}
+                            </div>
+                            <div className="font-mono-num text-[11px] text-stone-400 mt-0.5">
+                              Code {req.fromCode}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              onClick={() => void onAcceptRequest(req)}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              <span>Accept</span>
+                            </button>
+                            <button
+                              onClick={() => void onDeclineRequest(req.id)}
+                              className="px-3 py-1.5 text-xs font-semibold text-stone-300 border border-white/20 hover:text-white cursor-pointer"
+                            >
+                              Decline
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Friends List */}
+                  <div className="space-y-2">
+                    <h4 className="font-pixel text-[9px] text-amber-300 uppercase">
+                      Your Friends ({friends.length})
+                    </h4>
+                    {friends.length === 0 ? (
+                      <div className="border border-white/10 bg-black/30 p-5 text-center text-sm text-stone-400">
+                        No friends yet. Share your code{' '}
+                        <strong className="font-mono-num text-amber-200">{profile.friendCode}</strong>{' '}
+                        or enter a friend&apos;s code above!
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {friends.map((fr) => {
+                          const friendUid = fr.uidA === profile.uid ? fr.uidB : fr.uidA;
+                          const friendName = fr.uidA === profile.uid ? fr.nameB : fr.nameA;
+                          const friendCode = fr.uidA === profile.uid ? fr.codeB : fr.codeA;
+                          return (
+                            <div
+                              key={fr.id}
+                              className="flex items-center justify-between gap-2 border border-white/15 bg-[#170f23] px-3.5 py-2.5"
+                            >
+                              <div className="min-w-0">
+                                <div className="font-display text-xl font-extrabold text-white leading-none truncate">
+                                  {friendName}
+                                </div>
+                                <div className="font-mono-num text-[11px] text-stone-400 mt-0.5">
+                                  Code {friendCode}
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  onClick={() => {
+                                    void onInviteFriend(friendUid, friendName);
+                                    setTab('arena');
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white cursor-pointer"
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                  <span>Challenge</span>
+                                </button>
+                                <button
+                                  onClick={() => void onRemoveFriend(fr)}
+                                  className="p-1.5 text-stone-400 hover:text-rose-300 border border-white/15 cursor-pointer"
+                                  title="Remove friend"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Outgoing Requests */}
+                  {outgoingRequests.length > 0 && (
+                    <div className="space-y-1.5">
+                      <h4 className="font-pixel text-[8px] text-stone-400 uppercase">
+                        Sent Requests ({outgoingRequests.length})
+                      </h4>
+                      {outgoingRequests.map((req) => (
+                        <div
+                          key={req.id}
+                          className="flex items-center justify-between gap-2 border border-white/10 bg-black/30 px-3 py-2 text-xs"
+                        >
+                          <span className="text-stone-300">
+                            Pending request to <strong className="text-white">{req.toName}</strong> ({req.toCode})
+                          </span>
+                          <button
+                            onClick={() => void onCancelRequest(req.id)}
+                            className="text-rose-300 hover:underline cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* TAB: MATCH HISTORY */}
+              {tab === 'history' && (
+                <div className="space-y-2">
+                  <h4 className="font-pixel text-[9px] text-sky-300 uppercase">
+                    Recent Online 1v1 Matches ({matchHistory.length})
+                  </h4>
+                  {matchHistory.length === 0 ? (
+                    <div className="border border-white/10 bg-black/30 p-5 text-center text-sm text-stone-400">
+                      Finish an online 1v1 duel to record it in your match history.
+                    </div>
+                  ) : (
+                    matchHistory.map((m) => {
+                      const won = m.winnerUid === profile.uid;
+                      const draw = m.winnerUid === 'draw';
+                      return (
+                        <div
+                          key={m.matchId}
+                          className="flex flex-wrap items-center justify-between gap-2 border border-white/15 bg-[#170f23] px-3.5 py-2.5 text-xs"
+                        >
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`font-pixel text-[8px] px-1.5 py-0.5 ${
+                                draw
+                                  ? 'bg-stone-600 text-white'
+                                  : won
+                                    ? 'bg-emerald-600 text-white'
+                                    : 'bg-rose-700 text-white'
+                              }`}
+                            >
+                              {draw ? 'DRAW' : won ? 'WIN' : 'LOSS'}
+                            </span>
+                            <span className="font-display text-lg font-bold text-white">
+                              {m.player1Name} ({getFighterConfig(m.fighter1).name}) vs {m.player2Name} (
+                              {getFighterConfig(m.fighter2).name})
+                            </span>
+                          </div>
+                          <span className="font-mono-num text-stone-400">Room {m.roomCode}</span>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
