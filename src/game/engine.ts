@@ -11,15 +11,23 @@ import {
   ComboStyle,
   createEmptyInput,
   CutInBanner,
+  DEFAULT_TRAINING_CONFIG,
   DOMAIN_BACKDROP_ART,
   DomainClashHud,
   DomainKind,
   DomainRuntime,
+  EXTRA_ABILITIES,
+  ExtraAbilityId,
   FighterConfig,
   FighterId,
   FighterRuntime,
   FighterState,
+  FIXED_PAYOUTS,
+  FORM1_UNLOCK_LEVEL,
+  FORM2_UNLOCK_LEVEL,
   GameMode,
+  getLevelDmgMult,
+  getLevelHpMult,
   GRAVITY,
   GROUND_Y,
   HudSnapshot,
@@ -29,6 +37,7 @@ import {
   MAX_AWAKEN,
   Particle,
   Projectile,
+  RaidId,
   ROUND_TIME,
   RoundPhase,
   STAGE_LEFT,
@@ -36,6 +45,7 @@ import {
   StageConfig,
   STAGES,
   SummonRuntime,
+  TrainingConfig,
   WINS_NEEDED,
 } from './types';
 import { getFighterConfig, MAHORAGA_CONFIG } from './fighters';
@@ -116,6 +126,9 @@ function makeFighter(slot: 0 | 1, config: FighterConfig): FighterRuntime {
     cdSkill2: 0,
     cdSummon: 0,
     cdDomain: 0,
+    cdExtra: 0,
+    extraAbility: null,
+    level: 1,
     comboCount: 0,
     comboDamage: 0,
     comboTimer: 0,
@@ -141,6 +154,7 @@ function makeFighter(slot: 0 | 1, config: FighterConfig): FighterRuntime {
     prevDomain: false,
     prevTransform: false,
     prevDash: false,
+    prevExtra: false,
   };
 }
 
@@ -156,6 +170,11 @@ export class FightingGameEngine {
   private readonly fixedStep = 1000 / 60;
 
   private mode: GameMode = '1P';
+  private trainingConfig: TrainingConfig = { ...DEFAULT_TRAINING_CONFIG };
+  private trainingDomainTimer = 180;
+  private trainingHitPauseTimer = 0;
+  private trainingP1RegenDelay = 0;
+  private trainingP2RegenDelay = 0;
   private ai: FighterAI = new FighterAI('normal');
   private stage: StageConfig = STAGES[0];
   private stageImages: Map<string, HTMLImageElement> = new Map();
@@ -231,12 +250,33 @@ export class FightingGameEngine {
     winner: 0 | 1 | null;
   } | null = null;
   private matchWinner: 0 | 1 | 'draw' | null = null;
+  private matchEndEmitted = false;
   private lastHudPush = 0;
   private camX = LOGICAL_WIDTH / 2;
   private netRole: 'local' | 'host' | 'guest' = 'local';
   private netMatchId = '';
   private onNetSnapshot: ((snap: NetMatchSnapshot) => void) | null = null;
   private lastNetEmit = 0;
+  private p1Level = 1;
+  private p2Level = 1;
+  private p1ExtraAbility: ExtraAbilityId | null = null;
+  private p2ExtraAbility: ExtraAbilityId | null = null;
+  private raidId: RaidId = 'taming_mahoraga';
+  private raidPhase: 1 | 2 = 1;
+  private raidBossSpecialTimer = 180;
+  private raidAllies: Array<{
+    slot: 1 | 2;
+    name: string;
+    fighter: FighterRuntime;
+    input: InputState;
+    level: number;
+    extraAbility: ExtraAbilityId | null;
+  }> = [];
+  private raidAllySnapViews: Array<{
+    slot: 1 | 2;
+    name: string;
+    fighter: FighterRuntime;
+  }> = [];
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -282,17 +322,37 @@ export class FightingGameEngine {
     p2Id: FighterId,
     stageId: StageConfig['id'],
     mode: GameMode,
-    difficulty: AIDifficulty
+    difficulty: AIDifficulty,
+    options?: {
+      p1Level?: number;
+      p2Level?: number;
+      p1ExtraAbility?: ExtraAbilityId | null;
+      p2ExtraAbility?: ExtraAbilityId | null;
+    }
   ) {
     this.mode = mode;
     this.ai.setDifficulty(difficulty);
     this.stage = STAGES.find((s) => s.id === stageId) ?? STAGES[0];
+    this.p1Level = Math.max(1, options?.p1Level ?? 1);
+    this.p2Level = Math.max(1, options?.p2Level ?? 1);
+    this.p1ExtraAbility = options?.p1ExtraAbility ?? null;
+    this.p2ExtraAbility = options?.p2ExtraAbility ?? null;
+    this.raidAllies = [];
+    this.raidAllySnapViews = [];
+    this.raidPhase = 1;
+
     this.fighters = [
       makeFighter(0, getFighterConfig(p1Id)),
       makeFighter(1, getFighterConfig(p2Id)),
     ];
+    this.fighters[0].level = this.p1Level;
+    this.fighters[1].level = this.p2Level;
+    this.fighters[0].extraAbility = this.isExtraAllowed(p1Id, this.p1ExtraAbility) ? this.p1ExtraAbility : null;
+    this.fighters[1].extraAbility = this.isExtraAllowed(p2Id, this.p2ExtraAbility) ? this.p2ExtraAbility : null;
+
     this.roundNumber = 1;
     this.matchWinner = null;
+    this.matchEndEmitted = false;
     this.paused = false;
     this.activeDomain = null;
     this.summons = [];
@@ -317,19 +377,140 @@ export class FightingGameEngine {
     }
   }
 
+  public startRaid(
+    raidId: RaidId,
+    stageId: StageConfig['id'],
+    hostFighterId: FighterId,
+    hostLevel: number,
+    hostExtra: ExtraAbilityId | null,
+    allies: Array<{
+      slot: 1 | 2;
+      name: string;
+      fighterId: FighterId;
+      level: number;
+      extraAbility: ExtraAbilityId | null;
+    }>
+  ) {
+    this.mode = 'RAID';
+    this.raidId = raidId;
+    this.raidPhase = 1;
+    this.raidBossSpecialTimer = 200;
+    this.ai.setDifficulty('hard');
+    this.stage = STAGES.find((s) => s.id === stageId) ?? STAGES[5];
+    this.p1Level = Math.max(1, hostLevel);
+    this.p2Level = 6;
+    this.p1ExtraAbility = hostExtra;
+    this.p2ExtraAbility = null;
+
+    const partySize = 1 + allies.length;
+    const hostF = makeFighter(0, getFighterConfig(hostFighterId));
+    hostF.level = this.p1Level;
+    hostF.extraAbility = this.isExtraAllowed(hostFighterId, hostExtra) ? hostExtra : null;
+
+    const bossF = makeFighter(1, getFighterConfig('megumi'));
+    bossF.level = 5;
+    bossF.maxHpCurrent = 2200 + (partySize - 1) * 900;
+    bossF.hp = bossF.maxHpCurrent;
+    bossF.displayHp = bossF.maxHpCurrent;
+
+    this.fighters = [hostF, bossF];
+
+    this.raidAllies = allies.map((a, idx) => {
+      const af = makeFighter(0, getFighterConfig(a.fighterId));
+      af.level = Math.max(1, a.level);
+      af.extraAbility = this.isExtraAllowed(a.fighterId, a.extraAbility) ? a.extraAbility : null;
+      const lvlHp = Math.round(af.config.maxHp * getLevelHpMult(af.level));
+      af.maxHpCurrent = lvlHp;
+      af.hp = lvlHp;
+      af.displayHp = lvlHp;
+      af.x = 112 - idx * 36;
+      af.y = GROUND_Y;
+      af.facing = 1;
+      return {
+        slot: a.slot,
+        name: a.name,
+        fighter: af,
+        input: createEmptyInput(),
+        level: af.level,
+        extraAbility: af.extraAbility,
+      };
+    });
+    this.raidAllySnapViews = [];
+
+    this.roundNumber = 1;
+    this.matchWinner = null;
+    this.matchEndEmitted = false;
+    this.paused = false;
+    this.activeDomain = null;
+    this.summons = [];
+    this.clones = [];
+    this.projectiles = [];
+    this.particles = [];
+    this.damagePopups = [];
+    this.cutIn = null;
+    this.cutInCallback = null;
+    this.cutInOwnerIsDomain = false;
+    this.pendingAiClashFrames = 0;
+    this.domainClash = null;
+    this.swapCooldowns = [0, 0];
+    sound.stopDomainClashMusic();
+    this.seedAmbientParticles();
+    this.beginRound();
+
+    if (!this.running) {
+      this.running = true;
+      this.lastTimestamp = performance.now();
+      this.loop(this.lastTimestamp);
+    }
+  }
+
+  public setRaidAllyInput(slot: 1 | 2, input: InputState) {
+    const ally = this.raidAllies.find((a) => a.slot === slot);
+    if (ally) ally.input = input;
+  }
+
+  public triggerRaidAllyAbility(
+    slot: 1 | 2,
+    ability: 'skill1' | 'skill2' | 'summon' | 'domain' | 'transform' | 'extra'
+  ) {
+    const ally = this.raidAllies.find((a) => a.slot === slot);
+    if (!ally || this.phase !== 'FIGHT') return;
+    const f = ally.fighter;
+    if (f.state === 'ko' || f.state === 'hitstun' || f.state === 'knockdown') return;
+    const boss = this.fighters[1];
+    if (ability === 'skill1' && f.cdSkill1 <= 0) this.startSkill(f, 'skill1');
+    else if (ability === 'skill2' && f.cdSkill2 <= 0) this.startSkill(f, 'skill2');
+    else if (ability === 'summon' && f.cdSummon <= 0) this.castSummon(f, boss);
+    else if (ability === 'domain' && f.cdDomain <= 0) this.castDomain(f, boss);
+    else if (ability === 'transform') this.tryTransform(f);
+    else if (ability === 'extra' && f.cdExtra <= 0 && f.extraAbility) this.castExtraAbility(f, boss);
+  }
+
+  private isExtraAllowed(fighterId: FighterId, extra: ExtraAbilityId | null): boolean {
+    if (!extra) return false;
+    const cfg = EXTRA_ABILITIES[extra];
+    return Boolean(cfg && cfg.allowedFighters.includes(fighterId));
+  }
+
   private beginRound() {
     for (const slot of [0, 1] as const) {
       const f = this.fighters[slot];
-      f.x = slot === 0 ? 156 : 324;
+      f.x = slot === 0 ? (this.mode === 'RAID' ? 142 : 156) : (this.mode === 'RAID' ? 344 : 324);
       f.y = GROUND_Y;
       f.vx = 0;
       f.vy = 0;
       f.facing = slot === 0 ? 1 : -1;
+      const lvlHp = Math.round(f.config.maxHp * getLevelHpMult(f.level));
       // Preserve partial awakening & unlocked forms across rounds for exciting escalation!
       if (this.roundNumber === 1) {
-        f.awaken = 25;
+        f.awaken = this.mode === 'RAID' && slot === 0 ? 35 : 25;
         f.formLevel = 0;
-        f.maxHpCurrent = f.config.maxHp;
+        if (this.mode === 'RAID' && slot === 1) {
+          const partySize = 1 + this.raidAllies.length;
+          f.maxHpCurrent = this.raidPhase === 1 ? 2200 + (partySize - 1) * 900 : 3400 + (partySize - 1) * 1400;
+        } else {
+          f.maxHpCurrent = lvlHp;
+        }
         f.mahoragaUnlocked = false;
         f.isPlayingMahoraga = false;
         if (f.baseConfig) f.config = f.baseConfig;
@@ -339,10 +520,11 @@ export class FightingGameEngine {
           f.config = f.baseConfig;
           f.isPlayingMahoraga = false;
         }
-        f.maxHpCurrent = f.config.maxHp + (f.formLevel === 2 ? (f.config.form2.hpBonus ?? 0) : f.formLevel === 1 ? (f.config.form1.hpBonus ?? 0) : 0);
+        f.maxHpCurrent = lvlHp + (f.formLevel === 2 ? (f.config.form2.hpBonus ?? 0) : f.formLevel === 1 ? (f.config.form1.hpBonus ?? 0) : 0);
       }
       f.hp = f.maxHpCurrent;
       f.displayHp = f.maxHpCurrent;
+      f.cdExtra = 0;
       f.dodgeCooldown = 0;
       f.infinityShieldCooldown = 0;
       f.adaptBuffFrames = 0;
@@ -394,10 +576,141 @@ export class FightingGameEngine {
     this.hitstopFrames = 0;
     this.slowMoFrames = 0;
     this.shakeTimer = 0;
+    this.trainingDomainTimer = 60;
+    this.trainingHitPauseTimer = 0;
+    this.trainingP1RegenDelay = 0;
+    this.trainingP2RegenDelay = 0;
+    if (this.mode === 'TRAINING') {
+      if (this.trainingConfig.infiniteAwaken) {
+        this.fighters[0].awaken = MAX_AWAKEN;
+      }
+      if (this.trainingConfig.dummyBehavior === 'domain') {
+        this.fighters[1].awaken = MAX_AWAKEN;
+      }
+      this.phase = 'INTRO';
+      this.phaseTimer = 18;
+      this.setCallout('TRAINING', 'LAB READY', 'ice', 40);
+      this.pushHud(true);
+      return;
+    }
     this.phase = 'INTRO';
     this.phaseTimer = 90;
-    this.setCallout(`ROUND ${this.roundNumber}`, 'ALL-STAR DUEL', 'gold', 56);
+    if (this.mode === 'RAID') {
+      this.setCallout('RAID · PHASE 1', 'TAMING MAHORAGA — DEFEAT MEGUMI', 'crimson', 82);
+    } else {
+      this.setCallout(`ROUND ${this.roundNumber}`, 'ALL-STAR DUEL', 'gold', 56);
+    }
     sound.roundBell();
+    this.pushHud(true);
+  }
+
+  public setTrainingConfig(partial: Partial<TrainingConfig>) {
+    this.trainingConfig = { ...this.trainingConfig, ...partial };
+    if (this.mode === 'TRAINING') {
+      if (partial.dummyBehavior === 'domain') {
+        this.trainingDomainTimer = 45;
+        this.fighters[1].cdDomain = 0;
+        this.fighters[1].awaken = MAX_AWAKEN;
+      }
+      if (partial.infiniteAwaken) {
+        this.fighters[0].awaken = MAX_AWAKEN;
+      }
+      if (partial.zeroCooldowns) {
+        this.fighters[0].cdSkill1 = 0;
+        this.fighters[0].cdSkill2 = 0;
+        this.fighters[0].cdSummon = 0;
+        this.fighters[0].cdDomain = 0;
+        this.fighters[0].cdExtra = 0;
+      }
+      if (partial.dummyInfiniteHp) {
+        this.fighters[1].hp = this.fighters[1].maxHpCurrent;
+        this.fighters[1].displayHp = this.fighters[1].maxHpCurrent;
+      }
+      if (partial.playerInfiniteHp) {
+        this.fighters[0].hp = this.fighters[0].maxHpCurrent;
+        this.fighters[0].displayHp = this.fighters[0].maxHpCurrent;
+      }
+    }
+    this.pushHud(true);
+  }
+
+  public resetTrainingPositions() {
+    if (this.mode !== 'TRAINING') return;
+    this.beginRound();
+    this.phase = 'FIGHT';
+    this.phaseTimer = 0;
+    this.setCallout('RESET', undefined, 'ice', 28);
+    this.pushHud(true);
+  }
+
+  public resetTrainingMeters() {
+    if (this.mode !== 'TRAINING') return;
+    for (const f of this.fighters) {
+      f.hp = f.maxHpCurrent;
+      f.displayHp = f.maxHpCurrent;
+      f.guardHp = 100;
+      f.guardBrokenFrames = 0;
+      f.awaken = MAX_AWAKEN;
+      f.cdSkill1 = 0;
+      f.cdSkill2 = 0;
+      f.cdSummon = 0;
+      f.cdDomain = 0;
+      f.burnFrames = 0;
+      f.delayedHitFrames = 0;
+      f.domainStunnedFrames = 0;
+      f.domainSlowFrames = 0;
+      f.domainSilencedFrames = 0;
+      f.groundStunFrames = 0;
+    }
+    this.setCallout('FULL METERS', undefined, 'gold', 30);
+    sound.menuConfirm();
+    this.pushHud(true);
+  }
+
+  public triggerDummyDomainNow() {
+    if (this.mode !== 'TRAINING') return;
+    if (this.phase !== 'FIGHT') return;
+    const dummy = this.fighters[1];
+    const player = this.fighters[0];
+    this.activeSequence = null;
+    this.activeDomain = null;
+    dummy.cdDomain = 0;
+    dummy.awaken = MAX_AWAKEN;
+    dummy.domainStunnedFrames = 0;
+    dummy.domainSilencedFrames = 0;
+    dummy.guardBrokenFrames = 0;
+    dummy.groundStunFrames = 0;
+    dummy.stunFrames = 0;
+    dummy.state = 'idle';
+    dummy.facing = player.x >= dummy.x ? 1 : -1;
+    this.trainingDomainTimer = Math.max(2, this.trainingConfig.domainIntervalSec) * 60;
+    this.castDomain(dummy, player);
+    this.pushHud(true);
+  }
+
+  public setTrainingFighter(slot: 0 | 1, fighterId: FighterId) {
+    if (this.mode !== 'TRAINING') return;
+    const prevX = this.fighters[slot].x;
+    const prevFacing = this.fighters[slot].facing;
+    const next = makeFighter(slot, getFighterConfig(fighterId));
+    next.x = prevX;
+    next.y = GROUND_Y;
+    next.facing = prevFacing;
+    if (slot === 0 && this.trainingConfig.infiniteAwaken) {
+      next.awaken = MAX_AWAKEN;
+    }
+    if (slot === 1 && this.trainingConfig.dummyBehavior === 'domain') {
+      next.awaken = MAX_AWAKEN;
+      this.trainingDomainTimer = 60;
+    }
+    this.fighters[slot] = next;
+    this.activeDomain = null;
+    this.activeSequence = null;
+    this.summons = this.summons.filter((s) => s.owner !== slot);
+    this.clones = this.clones.filter((c) => c.owner !== slot);
+    this.projectiles = this.projectiles.filter((p) => p.owner !== slot);
+    this.setCallout(next.config.name.toUpperCase(), slot === 0 ? 'PLAYER SWAP' : 'DUMMY SWAP', 'ice', 34);
+    sound.menuConfirm();
     this.pushHud(true);
   }
 
@@ -484,6 +797,36 @@ export class FightingGameEngine {
     this.projectiles = snap.projectiles;
     this.summons = snap.summons;
     this.clones = snap.clones ?? [];
+    if (snap.raidAllies && snap.raidAllies.length > 0) {
+      this.raidAllySnapViews = snap.raidAllies.map((src, idx) => {
+        const existing = this.raidAllySnapViews[idx]?.fighter ?? makeFighter(0, getFighterConfig(src.id));
+        if (existing.config.id !== src.id) existing.config = getFighterConfig(src.id);
+        existing.x = src.x;
+        existing.y = src.y;
+        existing.vx = src.vx;
+        existing.vy = src.vy;
+        existing.facing = src.facing;
+        existing.hp = src.hp;
+        existing.displayHp = src.displayHp;
+        existing.maxHpCurrent = src.maxHpCurrent;
+        existing.awaken = src.awaken;
+        existing.formLevel = src.formLevel;
+        existing.state = src.state;
+        existing.stateFrame = src.stateFrame;
+        existing.flashFrames = src.flashFrames;
+        existing.guardHp = src.guardHp;
+        existing.statusText = src.statusText;
+        existing.statusColor = src.statusColor;
+        existing.statusTimer = src.statusTimer;
+        return {
+          slot: (idx + 1) as 1 | 2,
+          name: src.name ?? `ALLY ${idx + 1}`,
+          fighter: existing,
+        };
+      });
+    } else {
+      this.raidAllySnapViews = [];
+    }
     this.activeDomain = snap.activeDomain;
     this.activeSequence = snap.activeSequence;
     this.callout = snap.callout;
@@ -539,6 +882,7 @@ export class FightingGameEngine {
       screenFlashAlpha: this.screenFlashAlpha,
       screenFlashColor: this.screenFlashColor,
       fighters: [packFighter(this.fighters[0]), packFighter(this.fighters[1])],
+      raidAllies: this.raidAllies.map((a) => ({ ...packFighter(a.fighter), name: a.name })),
       projectiles: this.projectiles,
       summons: this.summons,
       clones: this.clones,
@@ -642,13 +986,13 @@ export class FightingGameEngine {
     this.p1MouseInput = { ...this.p1MouseInput, ...partial };
   }
 
-  public triggerP1Ability(slot: 'skill1' | 'skill2' | 'summon' | 'domain' | 'transform') {
+  public triggerP1Ability(slot: 'skill1' | 'skill2' | 'summon' | 'domain' | 'transform' | 'extra') {
     this.triggerAbilityForSlot(0, slot);
   }
 
   public triggerAbilityForSlot(
     fighterSlot: 0 | 1,
-    slot: 'skill1' | 'skill2' | 'summon' | 'domain' | 'transform'
+    slot: 'skill1' | 'skill2' | 'summon' | 'domain' | 'transform' | 'extra'
   ) {
     if (this.phase !== 'FIGHT') return;
     const f = this.fighters[fighterSlot];
@@ -670,6 +1014,7 @@ export class FightingGameEngine {
     else if (slot === 'summon' && f.cdSummon <= 0) this.castSummon(f, opp);
     else if (slot === 'domain' && f.cdDomain <= 0) this.castDomain(f, opp);
     else if (slot === 'transform') this.tryTransform(f);
+    else if (slot === 'extra' && f.cdExtra <= 0 && f.extraAbility) this.castExtraAbility(f, opp);
   }
 
   private getMergedP1Input(): InputState {
@@ -687,6 +1032,7 @@ export class FightingGameEngine {
       domain: this.p1Input.domain || this.p1TouchInput.domain,
       transform: this.p1Input.transform || this.p1TouchInput.transform,
       dash: this.p1Input.dash || this.p1TouchInput.dash,
+      extra: this.p1Input.extra || this.p1TouchInput.extra,
     };
   }
 
@@ -752,7 +1098,8 @@ export class FightingGameEngine {
           ? f.config.form1.damageMult
           : 1;
     const domMult = this.activeDomain && this.activeDomain.owner === f.slot ? 1.22 : 1;
-    return formMult * domMult;
+    const lvlMult = getLevelDmgMult(f.level);
+    return formMult * domMult * lvlMult;
   }
 
   private loop = (timestamp: number) => {
@@ -833,6 +1180,7 @@ export class FightingGameEngine {
         if (f.cdSkill2 > 0) f.cdSkill2 = Math.max(0, f.cdSkill2 - step);
         if (f.cdSummon > 0) f.cdSummon = Math.max(0, f.cdSummon - step);
         if (f.cdDomain > 0) f.cdDomain = Math.max(0, f.cdDomain - step);
+        if (f.cdExtra > 0) f.cdExtra = Math.max(0, f.cdExtra - step);
       }
 
       if (f.dashCooldown > 0) f.dashCooldown--;
@@ -1049,11 +1397,11 @@ export class FightingGameEngine {
           const cx = 100 + (dc.meter / 100) * 280;
           this.spawnSparks(cx, 132, this.getEffectiveDomain(this.fighters[0]).accent, this.getEffectiveDomain(this.fighters[1]).accent, 3);
         }
-        // In 1P vs AI mode, AI pushes back steadily based on difficulty!
-        if (this.mode === '1P') {
+        // In 1P vs AI or Training mode, AI pushes back steadily based on difficulty!
+        if (this.mode === '1P' || this.mode === 'TRAINING') {
           dc.aiTapCooldown--;
           if (dc.aiTapCooldown <= 0) {
-            const diff = this.ai.getDifficulty();
+            const diff = this.mode === 'TRAINING' ? 'normal' : this.ai.getDifficulty();
             const baseInterval = diff === 'hard' ? 8 : diff === 'normal' ? 11 : 16;
             dc.aiTapCooldown = baseInterval + Math.floor(Math.random() * 5);
             dc.p2Clicks++;
@@ -1113,7 +1461,7 @@ export class FightingGameEngine {
       return;
     }
 
-    if (this.roundTimerFrames > 0) {
+    if (this.mode !== 'TRAINING' && this.mode !== 'RAID' && this.roundTimerFrames > 0) {
       this.roundTimerFrames--;
       if (this.roundTimerFrames === 0) {
         this.resolveTimeOver();
@@ -1353,8 +1701,13 @@ export class FightingGameEngine {
     }
 
     const p1In = this.getMergedP1Input();
+    const raidTarget = this.mode === 'RAID' ? this.pickRaidBossTarget() : this.fighters[0];
     const p2In =
-      this.mode === '1P' ? this.ai.update(this.fighters[1], this.fighters[0], this.projectiles) : this.p2Input;
+      this.mode === '1P' || this.mode === 'RAID'
+        ? this.ai.update(this.fighters[1], raidTarget, this.projectiles)
+        : this.mode === 'TRAINING'
+          ? this.computeTrainingDummyInput()
+          : this.p2Input;
     this.lastP2Input = p2In;
 
     if (this.activeSequence) {
@@ -1371,7 +1724,8 @@ export class FightingGameEngine {
       this.updateProjectiles();
     } else {
       this.updateFighter(this.fighters[0], this.fighters[1], p1In);
-      this.updateFighter(this.fighters[1], this.fighters[0], p2In);
+      this.updateFighter(this.fighters[1], raidTarget, p2In);
+      this.updateRaidAllies();
       this.updateSummons();
       this.updateClones();
       this.resolvePushboxes();
@@ -1379,15 +1733,191 @@ export class FightingGameEngine {
       this.updateProjectiles();
     }
 
+    if (this.mode === 'RAID' && this.phase === 'FIGHT') {
+      this.tickRaidBossSpecials();
+    }
+
+    if (this.mode === 'TRAINING') {
+      const f0 = this.fighters[0];
+      const f1 = this.fighters[1];
+      if (this.trainingConfig.infiniteAwaken) {
+        f0.awaken = MAX_AWAKEN;
+      }
+      if (this.trainingConfig.zeroCooldowns) {
+        f0.cdSkill1 = 0;
+        f0.cdSkill2 = 0;
+        f0.cdSummon = 0;
+        f0.cdDomain = 0;
+        f0.cdExtra = 0;
+      }
+      if (this.trainingConfig.dummyBehavior === 'domain') {
+        f1.awaken = MAX_AWAKEN;
+      }
+      if (this.trainingConfig.dummyInfiniteHp) {
+        if (f1.hp < 1) f1.hp = 1;
+        const dummyRecovering =
+          f1.hp < f1.maxHpCurrent &&
+          f0.comboCount === 0 &&
+          f1.state !== 'hitstun' &&
+          f1.state !== 'knockdown' &&
+          !this.activeSequence;
+        if (dummyRecovering) {
+          this.trainingP2RegenDelay++;
+          if (this.trainingP2RegenDelay >= 26) {
+            f1.hp = f1.maxHpCurrent;
+            f1.guardHp = 100;
+            this.trainingP2RegenDelay = 0;
+          }
+        } else {
+          this.trainingP2RegenDelay = 0;
+        }
+      }
+      if (this.trainingConfig.playerInfiniteHp) {
+        if (f0.hp < 1) f0.hp = 1;
+        const p1Recovering =
+          f0.hp < f0.maxHpCurrent &&
+          f1.comboCount === 0 &&
+          f0.state !== 'hitstun' &&
+          f0.state !== 'knockdown' &&
+          !this.activeSequence;
+        if (p1Recovering) {
+          this.trainingP1RegenDelay++;
+          if (this.trainingP1RegenDelay >= 26) {
+            f0.hp = f0.maxHpCurrent;
+            f0.guardHp = 100;
+            this.trainingP1RegenDelay = 0;
+          }
+        } else {
+          this.trainingP1RegenDelay = 0;
+        }
+      }
+    }
+
     this.updateRibbon(this.fighters[0]);
     this.updateRibbon(this.fighters[1]);
+    for (const a of this.raidAllies) this.updateRibbon(a.fighter);
     const targetCamX = clamp((this.fighters[0].x + this.fighters[1].x) * 0.5, 190, 290);
     this.camX += (targetCamX - this.camX) * 0.14;
 
-    if (this.fighters[0].hp <= 0 || this.fighters[1].hp <= 0) {
+    if (this.mode === 'RAID') {
+      if (this.fighters[1].hp <= 0) {
+        if (this.raidPhase === 1) {
+          this.triggerRaidPhase2();
+        } else {
+          this.activeSequence = null;
+          this.handleKO();
+        }
+      } else {
+        const allDead = this.fighters[0].hp <= 0 && this.raidAllies.every((a) => a.fighter.hp <= 0);
+        if (allDead) {
+          this.activeSequence = null;
+          this.handleKO();
+        }
+      }
+    } else if (this.fighters[0].hp <= 0 || this.fighters[1].hp <= 0) {
       this.activeSequence = null;
       this.handleKO();
     }
+  }
+
+  private computeTrainingDummyInput(): InputState {
+    const dummy = this.fighters[1];
+    const player = this.fighters[0];
+    const behavior = this.trainingConfig.dummyBehavior;
+
+    if (behavior === 'ai') {
+      return this.ai.update(dummy, player, this.projectiles);
+    }
+
+    const input = createEmptyInput();
+    if (dummy.domainStunnedFrames > 0) return input;
+
+    if (behavior === 'stand') {
+      return input;
+    }
+
+    if (behavior === 'block') {
+      input.block = true;
+      return input;
+    }
+
+    const dist = Math.abs(player.x - dummy.x);
+    const dirToOpp: 1 | -1 = player.x >= dummy.x ? 1 : -1;
+
+    if (behavior === 'hit') {
+      // Aggressive close-range hitter for testing parries, blocks, dodges & counters
+      if (this.trainingHitPauseTimer > 0) {
+        this.trainingHitPauseTimer--;
+        if (dist > 64) {
+          if (dirToOpp === 1) input.right = true;
+          else input.left = true;
+        }
+        return input;
+      }
+
+      if (dummy.state === 'm1_1' && dummy.attackHasHit) {
+        input.light = true;
+        return input;
+      }
+      if (dummy.state === 'm1_2' && dummy.attackHasHit) {
+        input.light = true;
+        return input;
+      }
+      if (dummy.state === 'm1_3' && dummy.attackHasHit) {
+        input.heavy = true;
+        this.trainingHitPauseTimer = 26;
+        return input;
+      }
+
+      if (dist > 60) {
+        if (dirToOpp === 1) input.right = true;
+        else input.left = true;
+        if (dist > 140 && dummy.dashCooldown <= 0) input.dash = true;
+        return input;
+      }
+
+      if (this.globalFrame % 24 === 0 && !dummy.prevLight && !dummy.prevHeavy) {
+        if (this.globalFrame % 96 === 0) {
+          input.heavy = true;
+          this.trainingHitPauseTimer = 28;
+        } else {
+          input.light = true;
+        }
+      }
+      return input;
+    }
+
+    if (behavior === 'domain') {
+      dummy.cdDomain = 0;
+      dummy.awaken = MAX_AWAKEN;
+      // Gently stay in readable mid-range while waiting for the next Domain Expansion
+      if (dist > 175) {
+        if (dirToOpp === 1) input.right = true;
+        else input.left = true;
+      } else if (dist < 75) {
+        if (dirToOpp === 1) input.left = true;
+        else input.right = true;
+      }
+
+      const busy =
+        Boolean(this.activeDomain) ||
+        Boolean(this.activeSequence) ||
+        dummy.state === 'hitstun' ||
+        dummy.state === 'knockdown' ||
+        dummy.state === 'domainCast';
+      if (!busy) {
+        this.trainingDomainTimer--;
+        if (this.trainingDomainTimer <= 0) {
+          this.trainingDomainTimer = Math.max(2, this.trainingConfig.domainIntervalSec) * 60;
+          if (!dummy.prevDomain) {
+            input.domain = true;
+          }
+        }
+      }
+      return input;
+    }
+
+    return input;
   }
 
   private isActionable(state: FighterState): boolean {
@@ -1409,6 +1939,7 @@ export class FightingGameEngine {
     const pressedDomain = input.domain && !f.prevDomain;
     const pressedTransform = input.transform && !f.prevTransform;
     const pressedDash = input.dash && !f.prevDash;
+    const pressedExtra = input.extra && !f.prevExtra;
 
     const onGround = f.y >= GROUND_Y - 0.5;
     if (onGround && (f.state === 'idle' || f.state === 'walk' || f.state === 'block')) {
@@ -1599,6 +2130,13 @@ export class FightingGameEngine {
       return;
     }
 
+    // Extra Ability (`5` / `U`) — unlocked via raids & equipped in Characters
+    if (pressedExtra && f.cdExtra <= 0 && f.extraAbility) {
+      this.castExtraAbility(f, opp);
+      this.savePrevInput(f, input);
+      return;
+    }
+
     // Summon Companion (`3` / `C`)
     if (pressedSummon && f.cdSummon <= 0) {
       this.castSummon(f, opp);
@@ -1717,6 +2255,7 @@ export class FightingGameEngine {
     f.prevDomain = input.domain;
     f.prevTransform = input.transform;
     f.prevDash = input.dash;
+    f.prevExtra = input.extra;
   }
 
   private startM1(f: FighterRuntime, move: 'm1_1' | 'm1_2' | 'm1_3' | 'm1_4' | 'heavy' | 'airAttack', opp: FighterRuntime) {
@@ -1781,12 +2320,14 @@ export class FightingGameEngine {
   }
 
   private tryTransform(f: FighterRuntime): boolean {
-    // Once Megumi finishes the Mahoraga Ritual, pressing G swaps between Megumi & Mahoraga (3s cooldown)!
-    if (f.mahoragaUnlocked && f.baseConfig) {
-      return this.swapMegumiMahoraga(f);
-    }
+    const bypassLevelGate = this.mode === 'TRAINING' || (this.mode === 'RAID' && f.slot === 1);
 
     if (f.formLevel === 0 && f.awaken >= 50) {
+      if (!bypassLevelGate && f.level < FORM1_UNLOCK_LEVEL) {
+        this.setStatus(f, `LVL ${FORM1_UNLOCK_LEVEL} FOR ${f.config.form1.shortLabel.toUpperCase()}`, '#fbbf24', 55);
+        this.setCallout('FORM LOCKED', `UPGRADE TO LVL ${FORM1_UNLOCK_LEVEL}`, 'gold', 38);
+        return false;
+      }
       f.awaken = Math.max(0, f.awaken - 50);
       f.formLevel = 1;
       const form = f.config.form1;
@@ -1811,6 +2352,11 @@ export class FightingGameEngine {
       });
       return true;
     } else if (f.formLevel === 1 && f.awaken >= 100) {
+      if (!bypassLevelGate && f.level < FORM2_UNLOCK_LEVEL) {
+        this.setStatus(f, `LVL ${FORM2_UNLOCK_LEVEL} FOR ${f.config.form2.shortLabel.toUpperCase()}`, '#fb7185', 55);
+        this.setCallout('FINAL FORM LOCKED', `UPGRADE TO LVL ${FORM2_UNLOCK_LEVEL}`, 'crimson', 38);
+        return false;
+      }
       f.awaken = 0;
       f.formLevel = 2;
       const form = f.config.form2;
@@ -1827,27 +2373,13 @@ export class FightingGameEngine {
       f.stateFrame = 0;
       f.invulnFrames = 48;
 
-      if (f.config.id === 'megumi') {
-        f.mahoragaUnlocked = true;
-        f.baseConfig = f.config;
-        this.triggerCutIn(f, 'MAHORAGA UNLOCKED', 'PRESS G TO SWAP BACK', '#fde047', () => {
-          f.isPlayingMahoraga = true;
-          f.config = MAHORAGA_CONFIG;
-          this.spawnImpactRing(f.x, f.y - 38, '#fde047', 74);
-          this.spawnSparks(f.x, f.y - 38, '#fde047', '#ffffff', 28);
-          this.triggerShake(8, 22);
-          this.setStatus(f, 'PLAYABLE MAHORAGA!', '#fde047', 65);
-          this.pushHud(true);
-        });
-      } else {
-        this.setStatus(f, `FINAL MOVESET · +${heal} HP`, form.auraBright, 70);
-        this.triggerCutIn(f, form.name, `FINAL FORM MOVESET UNLOCKED`, form.auraColor, () => {
-          this.spawnImpactRing(f.x, f.y - 28, form.auraBright, 68);
-          this.spawnSparks(f.x, f.y - 28, form.auraColor, form.auraBright, 28);
-          this.triggerShake(8, 22);
-          this.pushHud(true);
-        });
-      }
+      this.setStatus(f, `FINAL MOVESET · +${heal} HP`, form.auraBright, 70);
+      this.triggerCutIn(f, form.name, `FINAL FORM MOVESET UNLOCKED`, form.auraColor, () => {
+        this.spawnImpactRing(f.x, f.y - 28, form.auraBright, 68);
+        this.spawnSparks(f.x, f.y - 28, form.auraColor, form.auraBright, 28);
+        this.triggerShake(8, 22);
+        this.pushHud(true);
+      });
       return true;
     }
     return false;
@@ -4308,11 +4840,105 @@ export class FightingGameEngine {
           hasHit: false,
           frame: 0,
         });
+      } else if (f.config.id === 'sukuna') {
+        // World-Cutting Slash: massive space-splitting crimson-white wave!
+        this.spawnImpactRing(f.x + f.facing * 24, f.y - 30, '#fef2f2', 52);
+        this.screenFlashAlpha = Math.max(this.screenFlashAlpha, 0.35);
+        this.screenFlashColor = '#fca5a5';
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: f.slot,
+          fighterId: 'sukuna',
+          kind: 'sukunaDismantle',
+          x: f.x + f.facing * 32,
+          y: f.y - 32,
+          originX: f.x,
+          originY: f.y - 32,
+          vx: f.facing * 11.2,
+          vy: 0,
+          w: 58,
+          h: 66,
+          damage: Math.round(dmg * 1.18),
+          chipDamage: 32,
+          knockbackX: f.facing * 8.4,
+          knockbackY: -2.8,
+          hitstun: 28,
+          life: 36,
+          maxLife: 36,
+          color: '#dc2626',
+          brightColor: '#fef2f2',
+          hasHit: false,
+          frame: 0,
+        });
+        this.timeSlashLines.push({
+          x1: Math.max(0, f.x + f.facing * 14),
+          y1: f.y - 68,
+          x2: clamp(f.x + f.facing * 220, 0, LOGICAL_WIDTH),
+          y2: f.y - 8,
+          color: '#dc2626',
+          bright: '#ffffff',
+          life: 16,
+          maxLife: 16,
+        });
+      } else if (f.config.id === 'megumi') {
+        // Totality Hound: leaping shadow wolf slash + puddle burst!
+        f.vx = f.facing * 7.8;
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: f.slot,
+          fighterId: 'megumi',
+          kind: 'shadowPool',
+          x: clamp(opp.x, STAGE_LEFT + 32, STAGE_RIGHT - 32),
+          y: GROUND_Y - 12,
+          originX: f.x,
+          originY: GROUND_Y,
+          vx: 0,
+          vy: 0,
+          w: 72,
+          h: 42,
+          damage: Math.round(dmg * 0.62),
+          chipDamage: 16,
+          knockbackX: f.facing * 2.5,
+          knockbackY: -4.2,
+          hitstun: 24,
+          life: 52,
+          maxLife: 52,
+          color: '#0284c7',
+          brightColor: '#e0f2fe',
+          hasHit: false,
+          multiHit: false,
+          frame: 0,
+        });
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: f.slot,
+          fighterId: 'megumi',
+          kind: 'slashWave',
+          x: f.x + f.facing * 30,
+          y: f.y - 26,
+          originX: f.x,
+          originY: f.y - 26,
+          vx: f.facing * 10.5,
+          vy: 0,
+          w: 42,
+          h: 34,
+          damage: Math.round(dmg * 0.72),
+          chipDamage: 14,
+          knockbackX: f.facing * 6.4,
+          knockbackY: -2.6,
+          hitstun: 22,
+          life: 32,
+          maxLife: 32,
+          color: '#0f172a',
+          brightColor: '#38bdf8',
+          hasHit: false,
+          frame: 0,
+        });
       }
       return;
     }
 
-    // Authentic Companion / Shikigami / Chakra Avatar Summons (Mahoraga, Rika, Susanoo, Kurama)
+    // Authentic Companion / Shikigami / Chakra Avatar Summons (Rika, Susanoo, Kurama, Igris)
     f.cdSummon = Math.round(sCfg.cooldownFrames * this.getCooldownMult(f));
     f.state = 'summonCast';
     f.stateFrame = 0;
@@ -4341,6 +4967,62 @@ export class FightingGameEngine {
       attackAnim: 0,
       frame: 0,
     });
+  }
+
+  private castExtraAbility(f: FighterRuntime, opp: FighterRuntime) {
+    if (!f.extraAbility) return;
+    const cfg = EXTRA_ABILITIES[f.extraAbility];
+    if (!cfg) return;
+    f.cdExtra = Math.round(cfg.cooldownFrames * this.getCooldownMult(f));
+    f.state = 'summonCast';
+    f.stateFrame = 0;
+    f.invulnFrames = 28;
+
+    if (f.extraAbility === 'summon_mahoraga') {
+      // Remove any existing extra Mahoraga owned by this player so it refreshes cleanly
+      this.summons = this.summons.filter((s) => !(s.owner === f.slot && s.isExtraSummon));
+      // Immediate Wheel Adaptation burst on Sukuna!
+      f.domainStunnedFrames = 0;
+      f.domainSlowFrames = 0;
+      f.domainSilencedFrames = 0;
+      f.adaptBuffFrames = Math.max(f.adaptBuffFrames, 240);
+      const heal = this.isHealingBlocked(f) ? 0 : 120;
+      if (heal > 0) {
+        f.hp = Math.min(f.maxHpCurrent, f.hp + heal);
+        f.displayHp = Math.max(f.displayHp, f.hp);
+        this.spawnDamagePopup(f.x, f.y - 54, `+${heal}`, '#fde047', false);
+      }
+      this.setStatus(f, 'MAHORAGA ADAPTATION!', '#fde047', 65);
+      this.setCallout('MAHORAGA SUMMONED', 'DIVINE GENERAL · EXTRA ABILITY', 'gold', 56);
+      this.screenFlashAlpha = Math.max(this.screenFlashAlpha, 0.48);
+      this.screenFlashColor = '#fef9c3';
+      sound.superFreeze();
+      this.spawnImpactRing(f.x + f.facing * 44, GROUND_Y - 38, '#fde047', 68);
+      this.spawnSparks(f.x + f.facing * 44, GROUND_Y - 38, '#ffffff', '#fde047', 22);
+      this.triggerShake(7, 16);
+
+      this.summons.push({
+        id: this.nextId++,
+        owner: f.slot,
+        kind: 'mahoraga',
+        name: 'Mahoraga',
+        x: clamp(f.x + f.facing * 50, STAGE_LEFT + 22, STAGE_RIGHT - 22),
+        y: GROUND_Y,
+        vx: 0,
+        vy: 0,
+        facing: opp.x >= f.x ? 1 : -1,
+        color: cfg.color,
+        brightColor: cfg.brightColor,
+        life: cfg.durationFrames,
+        maxLife: cfg.durationFrames,
+        attackCooldown: 16,
+        attackAnim: 0,
+        frame: 0,
+        isExtraSummon: true,
+        specialCooldown: 55,
+        specialStep: 0,
+      });
+    }
   }
 
   private getEffectiveDomain(f: FighterRuntime): FighterConfig['domain'] & {
@@ -6459,12 +7141,14 @@ export class FightingGameEngine {
         // If Player 1 popped a JJK Domain against a JJK AI whose Domain is ready (or close!),
         // trigger an anime counter-Domain Clash right after a brief dramatic beat!
         if (
-          this.mode === '1P' &&
+          (this.mode === '1P' ||
+            (this.mode === 'TRAINING' &&
+              (this.trainingConfig.dummyBehavior === 'domain' || this.trainingConfig.dummyBehavior === 'ai'))) &&
           f.slot === 0 &&
           f.hp > 0 &&
           opp.hp > 0 &&
           this.getEffectiveDomain(opp).isDomain &&
-          opp.cdDomain <= 220 &&
+          (this.mode === 'TRAINING' && this.trainingConfig.dummyBehavior === 'domain' ? true : opp.cdDomain <= 220) &&
           opp.state !== 'ko'
         ) {
           this.pendingAiClashFrames = 26;
@@ -7923,7 +8607,10 @@ export class FightingGameEngine {
     for (let i = this.summons.length - 1; i >= 0; i--) {
       const s = this.summons[i];
       const frozenByVoid = Boolean(
-        this.activeDomain && this.activeDomain.kind === 'void' && this.activeDomain.owner !== s.owner
+        !s.isExtraSummon &&
+          this.activeDomain &&
+          this.activeDomain.kind === 'void' &&
+          this.activeDomain.owner !== s.owner
       );
       if (frozenByVoid) {
         if (s.life <= 0) {
@@ -7942,22 +8629,163 @@ export class FightingGameEngine {
       const dist = opp.x - s.x;
       s.facing = dist >= 0 ? 1 : -1;
 
-      if (Math.abs(dist) > 46) {
-        s.vx = s.facing * (s.kind === 'mahoraga' ? 2.4 : s.kind === 'shrine_spirit' ? 2.8 : 3.1);
+      if (Math.abs(dist) > (s.isExtraSummon ? 42 : 46)) {
+        const moveSpd = s.isExtraSummon
+          ? 3.35
+          : s.kind === 'mahoraga'
+            ? 2.4
+            : s.kind === 'shrine_spirit'
+              ? 2.8
+              : 3.1;
+        s.vx = s.facing * moveSpd;
         s.x = clamp(s.x + s.vx, STAGE_LEFT + 14, STAGE_RIGHT - 14);
+      }
+
+      // Supercharged Extra Ability Mahoraga actually casts his signature techniques!
+      if (s.isExtraSummon && s.kind === 'mahoraga' && opp.state !== 'ko') {
+        s.specialCooldown = (s.specialCooldown ?? 60) - 1;
+        if (s.specialCooldown <= 0) {
+          const step = (s.specialStep ?? 0) % 4;
+          s.specialStep = step + 1;
+          s.specialCooldown = 86;
+          s.attackAnim = 22;
+          const sDmgMult = this.getDamageMult(owner);
+
+          if (step === 0) {
+            // 1. Dharma Slash wave projectile!
+            this.setStatus(owner, 'MAHORAGA · DHARMA SLASH', '#fde047', 40);
+            sound.special();
+            this.spawnImpactRing(s.x + s.facing * 20, s.y - 34, '#fde047', 38);
+            this.projectiles.push({
+              id: this.nextId++,
+              owner: s.owner,
+              fighterId: 'mahoraga',
+              kind: 'dharmaSlash',
+              x: s.x + s.facing * 28,
+              y: s.y - 34,
+              originX: s.x,
+              originY: s.y - 34,
+              vx: s.facing * 9.8,
+              vy: 0,
+              w: 44,
+              h: 50,
+              damage: Math.round(78 * sDmgMult),
+              chipDamage: 20,
+              knockbackX: s.facing * 6.8,
+              knockbackY: -2.4,
+              hitstun: 22,
+              life: 36,
+              maxLife: 36,
+              color: '#f8fafc',
+              brightColor: '#fde047',
+              hasHit: false,
+              frame: 0,
+            });
+          } else if (step === 1) {
+            // 2. Wheel Adaptation! Clears domain stun/slow on Sukuna, heals & grants armor!
+            owner.domainStunnedFrames = 0;
+            owner.domainSlowFrames = 0;
+            owner.domainSilencedFrames = 0;
+            owner.adaptBuffFrames = Math.max(owner.adaptBuffFrames, 180);
+            const heal = this.isHealingBlocked(owner) ? 0 : 85;
+            if (heal > 0) {
+              owner.hp = Math.min(owner.maxHpCurrent, owner.hp + heal);
+              owner.displayHp = Math.max(owner.displayHp, owner.hp);
+              this.spawnDamagePopup(owner.x, owner.y - 54, `ADAPT +${heal}`, '#fde047', false);
+            }
+            this.setStatus(owner, 'WHEEL ADAPTED!', '#fde047', 42);
+            this.spawnImpactRing(s.x, s.y - 46, '#fde047', 58);
+            this.spawnImpactRing(owner.x, owner.y - 32, '#fde047', 42);
+            sound.superFreeze();
+          } else if (step === 2) {
+            // 3. Divine Judgment Sky-Blade Slam right onto the opponent!
+            const targetX = clamp(opp.x, STAGE_LEFT + 28, STAGE_RIGHT - 28);
+            s.x = clamp(targetX - s.facing * 36, STAGE_LEFT + 20, STAGE_RIGHT - 20);
+            this.setStatus(owner, 'MAHORAGA · JUDGMENT!', '#fde047', 44);
+            this.spawnImpactRing(targetX, GROUND_Y - 24, '#fde047', 62);
+            this.triggerShake(5.5, 12);
+            sound.hit('heavy');
+            this.projectiles.push({
+              id: this.nextId++,
+              owner: s.owner,
+              fighterId: 'mahoraga',
+              kind: 'wheelJudgment',
+              x: targetX,
+              y: GROUND_Y - 40,
+              originX: targetX,
+              originY: GROUND_Y - 120,
+              targetX,
+              targetY: GROUND_Y - 16,
+              vx: 0,
+              vy: 0,
+              w: 62,
+              h: 92,
+              damage: Math.round(92 * sDmgMult),
+              chipDamage: 24,
+              knockbackX: s.facing * 7.2,
+              knockbackY: -4.4,
+              hitstun: 26,
+              life: 24,
+              maxLife: 24,
+              color: '#f8fafc',
+              brightColor: '#fde047',
+              hasHit: false,
+              frame: 0,
+            });
+          } else {
+            // 4. Positive-Energy Adaptation Dash Charge!
+            s.x = clamp(opp.x - s.facing * 34, STAGE_LEFT + 20, STAGE_RIGHT - 20);
+            this.spawnSparks(s.x, s.y - 32, '#fde047', '#ffffff', 16);
+            this.projectiles.push({
+              id: this.nextId++,
+              owner: s.owner,
+              fighterId: 'mahoraga',
+              kind: 'adaptCharge',
+              x: s.x + s.facing * 24,
+              y: s.y - 28,
+              originX: s.x,
+              originY: s.y - 28,
+              vx: s.facing * 10.2,
+              vy: 0,
+              w: 50,
+              h: 48,
+              damage: Math.round(72 * sDmgMult),
+              chipDamage: 18,
+              knockbackX: s.facing * 7.5,
+              knockbackY: -3.2,
+              hitstun: 22,
+              life: 20,
+              maxLife: 20,
+              color: '#fde047',
+              brightColor: '#ffffff',
+              hasHit: false,
+              frame: 0,
+            });
+            sound.special();
+          }
+        }
       }
 
       // Autonomous companion attack! Respects invuln, knockdown, block, armor & shows damage popups.
       if (
-        Math.abs(dist) < 76 &&
+        Math.abs(dist) < (s.isExtraSummon ? 86 : 76) &&
         s.attackCooldown <= 0 &&
         opp.invulnFrames <= 0 &&
         opp.state !== 'knockdown' &&
         opp.state !== 'ko'
       ) {
         s.attackAnim = 14;
-        s.attackCooldown = s.kind === 'mahoraga' || s.kind === 'rika' || s.kind === 'igris' ? 54 : 66;
-        const baseDmg = Math.round((s.kind === 'mahoraga' || s.kind === 'rika' || s.kind === 'igris' ? 46 : 38) * this.getDamageMult(owner));
+        s.attackCooldown = s.isExtraSummon
+          ? 44
+          : s.kind === 'mahoraga' || s.kind === 'rika' || s.kind === 'igris'
+            ? 54
+            : 66;
+        const baseRaw = s.isExtraSummon
+          ? 58
+          : s.kind === 'mahoraga' || s.kind === 'rika' || s.kind === 'igris'
+            ? 46
+            : 38;
+        const baseDmg = Math.round(baseRaw * this.getDamageMult(owner));
         if (opp.state === 'block') {
           const chip = Math.max(6, Math.round(baseDmg * 0.25));
           opp.hp = Math.max(1, opp.hp - chip);
@@ -8001,6 +8829,193 @@ export class FightingGameEngine {
         this.summons.splice(i, 1);
       }
     }
+  }
+
+  private pickRaidBossTarget(): FighterRuntime {
+    const alive: FighterRuntime[] = [];
+    if (this.fighters[0].hp > 0) alive.push(this.fighters[0]);
+    for (const a of this.raidAllies) {
+      if (a.fighter.hp > 0) alive.push(a.fighter);
+    }
+    if (alive.length === 0) return this.fighters[0];
+    const boss = this.fighters[1];
+    alive.sort((a, b) => Math.abs(a.x - boss.x) - Math.abs(b.x - boss.x));
+    return alive[0];
+  }
+
+  private updateRaidAllies() {
+    if (this.mode !== 'RAID' || this.raidAllies.length === 0) return;
+    const boss = this.fighters[1];
+    for (const ally of this.raidAllies) {
+      const f = ally.fighter;
+      if (f.displayHp > f.hp) f.displayHp = Math.max(f.hp, f.displayHp - 5.5);
+      else f.displayHp = f.hp;
+      if (f.flashFrames > 0) f.flashFrames--;
+      if (f.invulnFrames > 0) f.invulnFrames--;
+      if (f.cdSkill1 > 0) f.cdSkill1--;
+      if (f.cdSkill2 > 0) f.cdSkill2--;
+      if (f.cdSummon > 0) f.cdSummon--;
+      if (f.cdDomain > 0) f.cdDomain--;
+      if (f.cdExtra > 0) f.cdExtra--;
+      if (f.hp <= 0) {
+        f.state = 'ko';
+        this.applyPhysicsOnly(f);
+        continue;
+      }
+      this.updateFighter(f, boss, ally.input);
+      // Ally melee hit against boss
+      if (!f.attackHasHit) {
+        const hb = this.getActiveHitbox(f);
+        if (hb) this.tryHit(f, boss, hb);
+      }
+      // Boss melee hit against ally
+      if (!boss.attackHasHit) {
+        const bhb = this.getActiveHitbox(boss);
+        if (bhb) this.tryHit(boss, f, bhb);
+      }
+    }
+  }
+
+  private tickRaidBossSpecials() {
+    const boss = this.fighters[1];
+    if (boss.hp <= 0 || boss.state === 'ko') return;
+    this.raidBossSpecialTimer--;
+    if (this.raidBossSpecialTimer > 0) return;
+    const target = this.pickRaidBossTarget();
+    if (this.raidPhase === 1) {
+      this.raidBossSpecialTimer = 210;
+      boss.awaken = Math.min(MAX_AWAKEN, boss.awaken + 25);
+      // Megumi boss summons shadow pool under nearest player!
+      this.projectiles.push({
+        id: this.nextId++,
+        owner: 1,
+        fighterId: 'megumi',
+        kind: 'shadowPool',
+        x: target.x,
+        y: GROUND_Y - 12,
+        originX: boss.x,
+        originY: GROUND_Y,
+        vx: 0,
+        vy: 0,
+        w: 68,
+        h: 40,
+        damage: 58,
+        chipDamage: 14,
+        knockbackX: boss.facing * 4,
+        knockbackY: -3.5,
+        hitstun: 20,
+        life: 44,
+        maxLife: 44,
+        color: '#0284c7',
+        brightColor: '#bae6fd',
+        hasHit: false,
+        frame: 0,
+      });
+    } else {
+      this.raidBossSpecialTimer = 170;
+      boss.adaptBuffFrames = Math.max(boss.adaptBuffFrames, 120);
+      const roll = Math.random();
+      if (roll < 0.5) {
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: 1,
+          fighterId: 'mahoraga',
+          kind: 'dharmaSlash',
+          x: boss.x + boss.facing * 32,
+          y: boss.y - 34,
+          originX: boss.x,
+          originY: boss.y - 34,
+          vx: boss.facing * 9.6,
+          vy: 0,
+          w: 48,
+          h: 56,
+          damage: 86,
+          chipDamage: 22,
+          knockbackX: boss.facing * 6.8,
+          knockbackY: -2.8,
+          hitstun: 22,
+          life: 42,
+          maxLife: 42,
+          color: '#f8fafc',
+          brightColor: '#fde047',
+          hasHit: false,
+          frame: 0,
+        });
+      } else {
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: 1,
+          fighterId: 'mahoraga',
+          kind: 'wheelJudgment',
+          x: target.x,
+          y: GROUND_Y - 40,
+          originX: target.x,
+          originY: GROUND_Y - 120,
+          vx: 0,
+          vy: 0,
+          w: 62,
+          h: 92,
+          damage: 98,
+          chipDamage: 26,
+          knockbackX: boss.facing * 7.0,
+          knockbackY: -4.2,
+          hitstun: 24,
+          life: 24,
+          maxLife: 24,
+          color: '#f8fafc',
+          brightColor: '#fde047',
+          hasHit: false,
+          frame: 0,
+        });
+      }
+      this.spawnImpactRing(boss.x, boss.y - 42, '#fde047', 46);
+    }
+  }
+
+  private triggerRaidPhase2() {
+    this.raidPhase = 2;
+    this.raidBossSpecialTimer = 140;
+    this.projectiles = [];
+    this.activeSequence = null;
+    this.activeDomain = null;
+    const boss = this.fighters[1];
+    const partySize = 1 + this.raidAllies.length;
+    boss.config = MAHORAGA_CONFIG;
+    boss.baseConfig = MAHORAGA_CONFIG;
+    boss.formLevel = 1;
+    boss.maxHpCurrent = 3400 + (partySize - 1) * 1400;
+    boss.hp = boss.maxHpCurrent;
+    boss.displayHp = boss.maxHpCurrent;
+    boss.adaptBuffFrames = 180;
+    boss.state = 'transform';
+    boss.stateFrame = 0;
+    boss.invulnFrames = 65;
+    boss.stunFrames = 0;
+    boss.domainStunnedFrames = 0;
+    boss.groundStunFrames = 0;
+
+    // Slight rally heal for living players entering Phase 2!
+    const healPlayer = (f: FighterRuntime) => {
+      if (f.hp > 0) {
+        const rally = Math.round(f.maxHpCurrent * 0.18);
+        f.hp = Math.min(f.maxHpCurrent, f.hp + rally);
+        f.displayHp = Math.max(f.displayHp, f.hp);
+        this.spawnDamagePopup(f.x, f.y - 52, `+${rally}`, '#4ade80', false);
+      }
+    };
+    healPlayer(this.fighters[0]);
+    for (const a of this.raidAllies) healPlayer(a.fighter);
+
+    this.triggerCutIn(boss, 'MAHORAGA AWAKENS', 'RAID PHASE 2 · WITH THIS TREASURE...', '#fde047', () => {
+      this.screenFlashAlpha = 0.72;
+      this.screenFlashColor = '#fef9c3';
+      this.spawnImpactRing(boss.x, boss.y - 38, '#fde047', 86);
+      this.spawnSparks(boss.x, boss.y - 38, '#fde047', '#ffffff', 32);
+      this.triggerShake(9, 26);
+      this.setCallout('PHASE 2 · MAHORAGA', 'DEFEAT THE DIVINE GENERAL', 'gold', 88);
+      sound.koGong();
+      this.pushHud(true);
+    });
   }
 
   private applyPhysicsOnly(f: FighterRuntime) {
@@ -8728,6 +9743,49 @@ export class FightingGameEngine {
         }
       }
 
+      if (this.mode === 'RAID' && p.owner === 1 && !p.hasHit && isDelayedReady && this.raidAllies.length > 0) {
+        const atk = this.fighters[1];
+        const px = p.x - p.w / 2;
+        const py =
+          p.kind === 'lightning' || p.kind === 'wheelJudgment'
+            ? 0
+            : p.kind === 'blackFlames' ||
+              p.kind === 'shadowPool' ||
+              p.kind === 'kurohitsugi' ||
+              p.kind === 'kyokaShatter' ||
+              p.kind === 'dragonTwister'
+              ? GROUND_Y - p.h
+              : p.y - p.h / 2;
+        let hitAnyAlly = false;
+        for (const ally of this.raidAllies) {
+          const af = ally.fighter;
+          if (af.hp <= 0 || af.invulnFrames > 0 || af.state === 'knockdown' || af.state === 'ko') continue;
+          const ax = af.x - af.config.hurtboxW / 2;
+          const ay = af.y - af.config.hurtboxH;
+          if (rectsOverlap(px, py, p.w, p.h, ax, ay, af.config.hurtboxW, af.config.hurtboxH)) {
+            hitAnyAlly = true;
+            const dmg = Math.max(4, Math.round((p.multiHit ? p.damage * 0.36 : p.damage) * (af.state === 'block' ? 0.25 : 1)));
+            af.hp = Math.max(0, af.hp - dmg);
+            af.invulnFrames = Math.max(af.invulnFrames, 18);
+            af.flashFrames = 8;
+            af.vx = Math.sign(p.vx || (af.x >= atk.x ? 1 : -1)) * Math.min(6, Math.abs(p.knockbackX) * 0.6);
+            this.spawnDamagePopup(af.x, af.y - 44, `-${dmg}`, '#f87171', false);
+            this.spawnSparks(af.x, af.y - 26, '#f87171', '#fef08a', 6);
+            if (af.hp <= 0) {
+              af.state = 'ko';
+              af.hp = 0;
+            }
+          }
+        }
+        if (hitAnyAlly) {
+          p.hasHit = true;
+          if (!p.multiHit && !isPersistent) {
+            this.projectiles.splice(i, 1);
+            continue;
+          }
+        }
+      }
+
       if (p.life <= 0 || (!isPersistent && (p.x < -70 || p.x > LOGICAL_WIDTH + 70))) {
         this.projectiles.splice(i, 1);
       }
@@ -8735,6 +9793,20 @@ export class FightingGameEngine {
   }
 
   private handleKO() {
+    if (this.mode === 'TRAINING') {
+      this.phase = 'ROUND_END';
+      this.phaseTimer = 65;
+      this.slowMoFrames = 20;
+      this.hitstopFrames = 10;
+      this.screenFlashAlpha = 0.65;
+      this.screenFlashColor = '#ffe4e6';
+      this.triggerShake(6, 16);
+      sound.koGong();
+      this.setCallout('K.O.!', 'TRAINING RESET', 'gold', 56);
+      this.pushHud(true);
+      return;
+    }
+
     this.phase = 'ROUND_END';
     this.phaseTimer = 135;
     this.slowMoFrames = 44;
@@ -8791,13 +9863,63 @@ export class FightingGameEngine {
   }
 
   private advanceAfterRound() {
+    if (this.matchEndEmitted) return;
+
+    if (this.mode === 'TRAINING') {
+      this.beginRound();
+      this.phase = 'FIGHT';
+      this.phaseTimer = 0;
+      this.pushHud(true);
+      return;
+    }
+
+    if (this.mode === 'RAID') {
+      const winner: 0 | 1 = this.fighters[1].hp <= 0 ? 0 : 1;
+      const raidCleared = winner === 0;
+      this.matchWinner = winner;
+      this.matchEndEmitted = true;
+      this.paused = true;
+      const coinsEarned = raidCleared ? FIXED_PAYOUTS.raid.win : FIXED_PAYOUTS.raid.loss;
+      this.onMatchEnd(winner, {
+        winnerName: raidCleared ? 'RAID CLEARED' : 'MAHORAGA PREVAILED',
+        p1MaxCombo: this.fighters[0].maxComboMatch,
+        p2MaxCombo: this.fighters[1].maxComboMatch,
+        p1Damage: this.fighters[0].damageDealtMatch,
+        p2Damage: this.fighters[1].damageDealtMatch,
+        roundsPlayed: this.raidPhase,
+        perfectWin: raidCleared && this.fighters[0].hp >= this.fighters[0].maxHpCurrent,
+        coinsEarned,
+        isRaid: true,
+        raidId: this.raidId,
+        raidCleared,
+        usedSukuna: this.fighters[0].config.id === 'sukuna',
+      });
+      this.pushHud(true);
+      return;
+    }
+
     if (this.fighters[0].wins >= WINS_NEEDED || this.fighters[1].wins >= WINS_NEEDED) {
       const winner: 0 | 1 | 'draw' =
         this.fighters[0].wins > this.fighters[1].wins ? 0 : this.fighters[1].wins > this.fighters[0].wins ? 1 : 'draw';
       this.matchWinner = winner;
+      this.matchEndEmitted = true;
+      this.paused = true;
       const winnerF = winner === 'draw' ? this.fighters[0] : this.fighters[winner];
       const perfectWin = winner !== 'draw' && winnerF.hp >= winnerF.maxHpCurrent;
-      const coinsEarned = (winner === 0 ? (perfectWin ? 200 : 140) : 60) + (this.fighters[0].maxComboMatch >= 5 ? 35 : 0);
+      let coinsEarned = 0;
+      if (this.netRole !== 'local') {
+        coinsEarned =
+          winner === 'draw'
+            ? FIXED_PAYOUTS.online.draw
+            : winner === 0
+              ? FIXED_PAYOUTS.online.win
+              : FIXED_PAYOUTS.online.loss;
+      } else if (this.mode === '1P') {
+        const diff = this.ai.getDifficulty();
+        coinsEarned = winner === 0 ? FIXED_PAYOUTS.bot[diff].win : FIXED_PAYOUTS.bot[diff].loss;
+      } else {
+        coinsEarned = 0;
+      }
       this.onMatchEnd(winner, {
         winnerName: winner === 'draw' ? 'DRAW' : winnerF.config.name,
         p1MaxCombo: this.fighters[0].maxComboMatch,
@@ -8980,8 +10102,25 @@ export class FightingGameEngine {
       drawCloneActor(ctx, c, this.stage.shadowColor);
     }
 
-    // 3. Render Fighters + Domain Lockdown / Tether Overlays
+    // 3. Render Fighters + Raid Allies + Domain Lockdown / Tether Overlays
     const [f0, f1] = this.fighters;
+    const renderAllies = this.netRole === 'guest' ? this.raidAllySnapViews : this.raidAllies;
+    for (const ally of renderAllies) {
+      if (ally.fighter.hp <= 0 && ally.fighter.state !== 'ko') continue;
+      drawFighter(ctx, ally.fighter, this.stage.shadowColor);
+      // Floating ally name + mini HP bar
+      const ax = Math.round(ally.fighter.x);
+      const ay = Math.round(ally.fighter.y - ally.fighter.config.hurtboxH - 12);
+      ctx.fillStyle = 'rgba(2, 6, 23, 0.72)';
+      ctx.fillRect(ax - 18, ay - 2, 36, 4);
+      const pct = Math.max(0, Math.min(1, ally.fighter.hp / Math.max(1, ally.fighter.maxHpCurrent)));
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(ax - 17, ay - 1, Math.round(34 * pct), 2);
+      ctx.font = 'bold 6px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#e0f2fe';
+      ctx.fillText(ally.name.slice(0, 8), ax, ay - 4);
+    }
     drawFighter(ctx, f1, this.stage.shadowColor);
     drawFighter(ctx, f0, this.stage.shadowColor);
 
@@ -10824,17 +11963,35 @@ export class FightingGameEngine {
   private buildHudSnapshot(): HudSnapshot {
     const f0 = this.fighters[0];
     const f1 = this.fighters[1];
-    const swapReady = Boolean(f0.mahoragaUnlocked);
-    const nextReady = swapReady || (f0.formLevel === 0 && f0.awaken >= 50) || (f0.formLevel === 1 && f0.awaken >= 100);
-    const nextName = swapReady
-      ? f0.isPlayingMahoraga
-        ? 'Megumi'
-        : 'Mahoraga'
-      : f0.formLevel === 0
+    const nextReady = (f0.formLevel === 0 && f0.awaken >= 50) || (f0.formLevel === 1 && f0.awaken >= 100);
+    const bypassLvl = this.mode === 'TRAINING';
+    const formLockedLevel =
+      !bypassLvl && f0.formLevel === 0 && f0.level < FORM1_UNLOCK_LEVEL
+        ? FORM1_UNLOCK_LEVEL
+        : !bypassLvl && f0.formLevel === 1 && f0.level < FORM2_UNLOCK_LEVEL
+          ? FORM2_UNLOCK_LEVEL
+          : null;
+    const nextName =
+      f0.formLevel === 0
         ? f0.config.form1.shortLabel
         : f0.formLevel === 1
           ? f0.config.form2.shortLabel
           : 'MAX';
+    const extraCfg = f0.extraAbility ? EXTRA_ABILITIES[f0.extraAbility] : null;
+    const extraHud: AbilityHudState | null = extraCfg
+      ? {
+          key: '5',
+          name: extraCfg.name,
+          shortLabel: extraCfg.shortLabel,
+          roleLabel: 'EXTRA',
+          cd: f0.cdExtra,
+          maxCd: Math.round(extraCfg.cooldownFrames * this.getCooldownMult(f0)),
+          ready: f0.cdExtra <= 0,
+          accent: extraCfg.brightColor,
+          active: this.summons.some((s) => s.owner === f0.slot && s.isExtraSummon),
+          awakened: true,
+        }
+      : null;
 
     const buildBadges = (f: FighterRuntime) => {
       const list: Array<{ label: string; color: string; bg: string }> = [];
@@ -10887,13 +12044,16 @@ export class FightingGameEngine {
         combo: f0.comboCount,
         comboDamage: f0.comboDamage,
         guardPct: Math.round(f0.guardHp),
+        level: f0.level,
+        formLockedLevel,
         statusBadges: buildBadges(f0),
         accent: f0.config.palette.accent,
-        nextFormReady: nextReady,
+        nextFormReady: nextReady && formLockedLevel === null,
         nextFormName: nextName,
-        isMahoragaSwapReady: swapReady,
-        isPlayingMahoraga: Boolean(f0.isPlayingMahoraga),
+        isMahoragaSwapReady: false,
+        isPlayingMahoraga: false,
         abilities: this.buildAbilities(f0),
+        extra: extraHud,
       },
       p2: {
         id: f1.config.id,
@@ -10910,6 +12070,7 @@ export class FightingGameEngine {
         combo: f1.comboCount,
         comboDamage: f1.comboDamage,
         guardPct: Math.round(f1.guardHp),
+        level: f1.level,
         statusBadges: buildBadges(f1),
         accent: f1.config.palette.accent,
       },
@@ -10935,6 +12096,25 @@ export class FightingGameEngine {
       cutIn: this.cutIn,
       domainClash: this.buildDomainClashHud(),
       matchWinner: this.matchWinner,
+      isTraining: this.mode === 'TRAINING',
+      dummyBehavior: this.mode === 'TRAINING' ? this.trainingConfig.dummyBehavior : undefined,
+      raid:
+        this.mode === 'RAID'
+          ? {
+              raidId: this.raidId,
+              phase: this.raidPhase,
+              bossName: this.raidPhase === 1 ? 'MEGUMI (RAID BOSS)' : 'MAHORAGA (DIVINE GENERAL)',
+              partySize: 1 + this.raidAllies.length,
+              allies: this.raidAllies.map((a) => ({
+                slot: a.slot,
+                name: a.name,
+                fighterId: a.fighter.config.id,
+                hp: Math.max(0, Math.round(a.fighter.hp)),
+                maxHp: Math.round(a.fighter.maxHpCurrent),
+                ko: a.fighter.hp <= 0,
+              })),
+            }
+          : null,
       matchStats: null,
     };
   }

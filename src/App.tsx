@@ -3,15 +3,21 @@ import {
   ArrowLeft,
   ArrowLeftRight,
   BookOpen,
+  Check,
+  Cloud,
   Coins,
+  Flame,
   HelpCircle,
   Info,
   Lock,
   PackageOpen,
   RotateCcw,
+  Shield,
   Shuffle,
   Swords,
+  Target,
   Trophy,
+  UserPlus,
   Users,
   Volume2,
   VolumeX,
@@ -20,14 +26,25 @@ import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import { auth, db, googleProvider } from './firebase';
 import {
+  buildSaveFingerprint,
+  CloudSavePayload,
+  loadAndMergeCloudSave,
+  persistCloudSave,
+} from './online/saveService';
+import {
   AbilityHudState,
   AIDifficulty,
   createEmptyInput,
+  DEFAULT_TRAINING_CONFIG,
+  ExtraAbilityId,
   FighterConfig,
   FighterId,
+  FIXED_PAYOUTS,
   GameMode,
+  getLevelUpgradeCost,
   HudSnapshot,
   InputState,
+  MAX_FIGHTER_LEVEL,
   PackTierConfig,
   PersistentStats,
   RARITY_META,
@@ -38,17 +55,20 @@ import {
   STARTER_UNLOCKED,
   STARTING_COINS,
   TITLE_KEY_ART,
+  TrainingConfig,
 } from './game/types';
 import { FIGHTERS, getFighterConfig } from './game/fighters';
 import { FightingGameEngine } from './game/engine';
 import { sound } from './game/sound';
 import { PixelCanvasPortrait } from './components/PixelCanvasPortrait';
 import { BattleHud } from './components/BattleHud';
+import { CharactersScreen } from './components/CharactersScreen';
 import { ControlsModal } from './components/ControlsModal';
 import { DomainClashOverlay } from './components/DomainClashOverlay';
 import { FighterInfoModal } from './components/FighterInfoModal';
 import { PackOpeningScreen } from './components/PackOpeningScreen';
 import { OnlineHubModal } from './components/OnlineModal';
+import { TrainingPanel } from './components/TrainingPanel';
 import { OnlineRoomState, ServerWsMessage } from './online/netTypes';
 import { wsClient } from './online/wsClient';
 import {
@@ -76,13 +96,29 @@ import {
 interface ActiveOnlineMatch {
   roomCode: string;
   matchId: string;
-  yourSlot: 0 | 1;
+  kind: 'duel' | 'raid';
+  yourSlot: 0 | 1 | 2;
   p1Uid: string;
   p2Uid: string;
   p1Name: string;
   p2Name: string;
+  p1FriendCode: string;
+  p2FriendCode: string;
   p1Fighter: FighterId;
   p2Fighter: FighterId;
+  p1Level: number;
+  p2Level: number;
+  p1Extra: ExtraAbilityId | null;
+  p2Extra: ExtraAbilityId | null;
+  raidAllies: Array<{
+    slot: 1 | 2;
+    uid: string;
+    name: string;
+    friendCode: string;
+    fighterId: FighterId;
+    level: number;
+    extraAbility: ExtraAbilityId | null;
+  }>;
   stageId: StageId;
 }
 
@@ -97,6 +133,9 @@ const DEFAULT_STATS: PersistentStats = {
   coins: STARTING_COINS,
   unlocked: [...STARTER_UNLOCKED],
   packsOpened: 0,
+  fighterLevels: {},
+  extraUnlocked: {},
+  equippedExtra: {},
 };
 
 function loadStats(): PersistentStats {
@@ -118,6 +157,12 @@ function loadStats(): PersistentStats {
       coins: typeof parsed.coins === 'number' ? Math.max(0, Math.floor(parsed.coins)) : STARTING_COINS,
       unlocked: mergedUnlocked,
       packsOpened: Number(parsed.packsOpened) || 0,
+      fighterLevels:
+        parsed.fighterLevels && typeof parsed.fighterLevels === 'object' ? parsed.fighterLevels : {},
+      extraUnlocked:
+        parsed.extraUnlocked && typeof parsed.extraUnlocked === 'object' ? parsed.extraUnlocked : {},
+      equippedExtra:
+        parsed.equippedExtra && typeof parsed.equippedExtra === 'object' ? parsed.equippedExtra : {},
     };
   } catch {
     return { ...DEFAULT_STATS, unlocked: [...STARTER_UNLOCKED] };
@@ -139,18 +184,13 @@ function rollRarity(odds: Record<Rarity, number>): Rarity {
     acc += odds[r] ?? 0;
     if (roll < acc) return r;
   }
-  return 'common';
+  return 'rare';
 }
 
-function pullFighterFromPack(tier: PackTierConfig, unlocked: FighterId[]): FighterConfig {
+function pullFighterFromPack(tier: PackTierConfig): FighterConfig {
   const targetRarity = rollRarity(tier.odds);
   let pool = FIGHTERS.filter((f) => f.rarity === targetRarity);
   if (pool.length === 0) pool = FIGHTERS;
-
-  const unownedInPool = pool.filter((f) => !unlocked.includes(f.id));
-  if (unownedInPool.length > 0 && Math.random() < 0.72) {
-    return unownedInPool[Math.floor(Math.random() * unownedInPool.length)];
-  }
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
@@ -291,16 +331,21 @@ export default function App() {
   const [muted, setMuted] = useState(false);
   const [showControls, setShowControls] = useState(false);
   const [infoFighterId, setInfoFighterId] = useState<FighterId | null>(null);
+  const [trainingConfig, setTrainingConfig] = useState<TrainingConfig>(() => ({
+    ...DEFAULT_TRAINING_CONFIG,
+  }));
+  const [showTrainingPanel, setShowTrainingPanel] = useState(true);
   const [stats, setStats] = useState<PersistentStats>(() => loadStats());
 
   // Online 1v1 & Friends state
   const [showOnline, setShowOnline] = useState(false);
+  const [onlineInitialTab, setOnlineInitialTab] = useState<'arena' | 'raids' | 'friends' | 'history'>('arena');
   const [authReady, setAuthReady] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [profile, setProfile] = useState<PlayerProfile | null>(null);
   const [wsStatus, setWsStatus] = useState<'disconnected' | 'connecting' | 'connected'>('disconnected');
   const [room, setRoom] = useState<OnlineRoomState | null>(null);
-  const [yourSlot, setYourSlot] = useState<0 | 1 | null>(null);
+  const [yourSlot, setYourSlot] = useState<0 | 1 | 2 | null>(null);
   const [lobbyError, setLobbyError] = useState<string | null>(null);
   const [friends, setFriends] = useState<FriendshipDoc[]>([]);
   const [friendRequests, setFriendRequests] = useState<FriendRequestDoc[]>([]);
@@ -311,6 +356,8 @@ export default function App() {
   const [onlineRematchSent, setOnlineRematchSent] = useState(false);
   const [showOnlineLeaveMenu, setShowOnlineLeaveMenu] = useState(false);
   const [onlineNotice, setOnlineNotice] = useState<string | null>(null);
+  const [liveFriendMsg, setLiveFriendMsg] = useState<string | null>(null);
+  const [saveStatus, setSaveStatus] = useState<'guest' | 'loading' | 'saved' | 'saving' | 'error'>('guest');
 
   const [hud, setHud] = useState<HudSnapshot>(() => buildInitialHud('goku', 'gojo'));
   const [matchResult, setMatchResult] = useState<{
@@ -326,10 +373,19 @@ export default function App() {
   const profileRef = useRef<PlayerProfile | null>(null);
   const roomRef = useRef<OnlineRoomState | null>(null);
   const pendingInviteRef = useRef<{ friendUid: string; friendName: string } | null>(null);
+  const cloudSaveReadyRef = useRef(false);
+  const lastSavedFingerprintRef = useRef('');
+  const saveTimerRef = useRef<number | null>(null);
+  const latestSavePayloadRef = useRef<CloudSavePayload>({
+    stats,
+    selectedFighter: p1Id,
+    selectedStage: stageId,
+  });
 
   onlineMatchRef.current = onlineMatch;
   profileRef.current = profile;
   roomRef.current = room;
+  latestSavePayloadRef.current = { stats, selectedFighter: p1Id, selectedStage: stageId };
 
   const p1Config = getFighterConfig(p1Id);
   const p2Config = getFighterConfig(p2Id);
@@ -348,10 +404,10 @@ export default function App() {
     const net = onlineMatchRef.current;
 
     const p1: InputState = {
-      left: keys.has('KeyA') || ((mode === '1P' || net !== null) && keys.has('ArrowLeft')),
-      right: keys.has('KeyD') || ((mode === '1P' || net !== null) && keys.has('ArrowRight')),
-      up: keys.has('KeyW') || ((mode === '1P' || net !== null) && keys.has('ArrowUp')),
-      down: keys.has('KeyS') || ((mode === '1P' || net !== null) && keys.has('ArrowDown')),
+      left: keys.has('KeyA') || ((mode === '1P' || mode === 'TRAINING' || net !== null) && keys.has('ArrowLeft')),
+      right: keys.has('KeyD') || ((mode === '1P' || mode === 'TRAINING' || net !== null) && keys.has('ArrowRight')),
+      up: keys.has('KeyW') || ((mode === '1P' || mode === 'TRAINING' || net !== null) && keys.has('ArrowUp')),
+      down: keys.has('KeyS') || ((mode === '1P' || mode === 'TRAINING' || net !== null) && keys.has('ArrowDown')),
       block: keys.has('KeyF'),
       light: keys.has('KeyJ'),
       heavy: keys.has('KeyK'),
@@ -361,11 +417,11 @@ export default function App() {
       domain: keys.has('Digit4') || keys.has('KeyV'),
       transform: keys.has('KeyG') || keys.has('KeyR'),
       dash: keys.has('KeyQ') || keys.has('ShiftLeft') || keys.has('Space'),
+      extra: keys.has('Digit5') || keys.has('KeyU'),
     };
 
     if (net) {
-      if (net.yourSlot === 1) {
-        // Guest uses comfortable P1 bindings and streams them to Host
+      if (net.yourSlot !== 0) {
         wsClient.send({ type: 'match:input', input: p1 });
       } else {
         engine?.setKeyInput(0, p1);
@@ -391,6 +447,7 @@ export default function App() {
             domain: keys.has('Numpad8'),
             transform: keys.has('Numpad9'),
             dash: keys.has('Numpad0') || keys.has('Enter') || keys.has('ShiftRight'),
+            extra: keys.has('Numpad6'),
           }
         : createEmptyInput();
 
@@ -402,7 +459,7 @@ export default function App() {
     const engine = engineRef.current;
     const btns = mouseButtonsRef.current;
     const net = onlineMatchRef.current;
-    if (net && net.yourSlot === 1) {
+    if (net && net.yourSlot !== 0) {
       const keys = keysRef.current;
       wsClient.send({
         type: 'match:input',
@@ -420,6 +477,7 @@ export default function App() {
           domain: keys.has('Digit4') || keys.has('KeyV'),
           transform: keys.has('KeyG') || keys.has('KeyR'),
           dash: keys.has('KeyQ') || keys.has('ShiftLeft') || keys.has('Space'),
+          extra: keys.has('Digit5') || keys.has('KeyU'),
         },
       });
       return;
@@ -480,6 +538,13 @@ export default function App() {
       clearSocial();
       setAuthReady(true);
       if (!u) {
+        if (saveTimerRef.current !== null) {
+          window.clearTimeout(saveTimerRef.current);
+          saveTimerRef.current = null;
+        }
+        cloudSaveReadyRef.current = false;
+        lastSavedFingerprintRef.current = '';
+        setSaveStatus('guest');
         setProfile(null);
         setFriends([]);
         setFriendRequests([]);
@@ -492,9 +557,30 @@ export default function App() {
       }
 
       try {
+        setSaveStatus('loading');
         const prof = await ensurePlayerProfile(u, 'goku');
         setProfile(prof);
         setOnlineFighter(prof.favoriteFighter || 'goku');
+
+        // Load and merge permanent cloud save right on sign-in
+        try {
+          const merged = await loadAndMergeCloudSave(prof.uid, latestSavePayloadRef.current);
+          setStats(merged.payload.stats);
+          saveStats(merged.payload.stats);
+          setP1Id(merged.payload.selectedFighter);
+          setStageId(merged.payload.selectedStage);
+          if (merged.payload.stats.unlocked.includes(merged.payload.selectedFighter)) {
+            setOnlineFighter(merged.payload.selectedFighter);
+          }
+          lastSavedFingerprintRef.current = merged.fingerprint;
+          cloudSaveReadyRef.current = true;
+          setSaveStatus('saved');
+        } catch (saveErr) {
+          console.warn('Could not sync cloud save on sign-in:', saveErr);
+          cloudSaveReadyRef.current = false;
+          setSaveStatus('error');
+        }
+
         wsClient.send({
           type: 'auth',
           uid: prof.uid,
@@ -511,6 +597,7 @@ export default function App() {
         );
       } catch (err) {
         console.warn('Could not load online profile:', err);
+        setSaveStatus('error');
         setLobbyError('Unable to load your online profile. Please try signing in again.');
       }
     });
@@ -518,6 +605,66 @@ export default function App() {
     return () => {
       unsubAuth();
       clearSocial();
+    };
+  }, []);
+
+  // Debounced auto-save to Firestore whenever progress or selections change
+  useEffect(() => {
+    const uid = profile?.uid;
+    if (!uid || !cloudSaveReadyRef.current) return;
+    const payload: CloudSavePayload = { stats, selectedFighter: p1Id, selectedStage: stageId };
+    const fp = buildSaveFingerprint(payload);
+    if (fp === lastSavedFingerprintRef.current) return;
+
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+    }
+    setSaveStatus('saving');
+    saveTimerRef.current = window.setTimeout(() => {
+      saveTimerRef.current = null;
+      const current = latestSavePayloadRef.current;
+      const currentFp = buildSaveFingerprint(current);
+      if (currentFp === lastSavedFingerprintRef.current) {
+        setSaveStatus('saved');
+        return;
+      }
+      void persistCloudSave(uid, current)
+        .then(() => {
+          lastSavedFingerprintRef.current = currentFp;
+          setSaveStatus('saved');
+        })
+        .catch((err) => {
+          console.warn('Cloud save failed:', err);
+          setSaveStatus('error');
+        });
+    }, 1200);
+  }, [profile?.uid, stats, p1Id, stageId]);
+
+  // Flush any pending cloud save immediately when closing/hiding the tab
+  useEffect(() => {
+    const flushNow = () => {
+      const uid = profileRef.current?.uid;
+      if (!uid || !cloudSaveReadyRef.current) return;
+      const current = latestSavePayloadRef.current;
+      const fp = buildSaveFingerprint(current);
+      if (fp === lastSavedFingerprintRef.current) return;
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      lastSavedFingerprintRef.current = fp;
+      void persistCloudSave(uid, current).catch(() => {});
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flushNow();
+    };
+
+    window.addEventListener('pagehide', flushNow);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flushNow);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, []);
 
@@ -566,9 +713,10 @@ export default function App() {
           break;
         }
         case 'match:start': {
+          const isRaid = msg.room.kind === 'raid';
           const p1Slot = msg.room.players[0];
-          const p2Slot = msg.room.players[1];
-          if (!p1Slot || !p2Slot) return;
+          const p2Slot = msg.room.players[1] ?? null;
+          if (!p1Slot || (!isRaid && !p2Slot)) return;
 
           sound.unlock();
           sound.menuConfirm();
@@ -577,16 +725,43 @@ export default function App() {
           keysRef.current.clear();
           mouseButtonsRef.current.clear();
 
+          const raidAllies = isRaid
+            ? msg.room.players
+                .slice(1)
+                .map((p, idx) =>
+                  p
+                    ? {
+                        slot: (idx + 1) as 1 | 2,
+                        uid: p.uid,
+                        name: p.displayName,
+                        friendCode: p.friendCode,
+                        fighterId: p.fighterId,
+                        level: p.level ?? 1,
+                        extraAbility: p.extraAbility ?? null,
+                      }
+                    : null
+                )
+                .filter((x): x is NonNullable<typeof x> => x !== null)
+            : [];
+
           const nextNet: ActiveOnlineMatch = {
             roomCode: msg.room.roomCode,
             matchId: msg.matchId,
+            kind: isRaid ? 'raid' : 'duel',
             yourSlot: msg.yourSlot,
             p1Uid: p1Slot.uid,
-            p2Uid: p2Slot.uid,
+            p2Uid: isRaid ? 'raid_boss' : p2Slot!.uid,
             p1Name: p1Slot.displayName,
-            p2Name: p2Slot.displayName,
+            p2Name: isRaid ? 'MAHORAGA BOSS' : p2Slot!.displayName,
+            p1FriendCode: p1Slot.friendCode,
+            p2FriendCode: isRaid ? '' : p2Slot!.friendCode,
             p1Fighter: p1Slot.fighterId,
-            p2Fighter: p2Slot.fighterId,
+            p2Fighter: isRaid ? 'megumi' : p2Slot!.fighterId,
+            p1Level: p1Slot.level ?? 1,
+            p2Level: isRaid ? 6 : (p2Slot!.level ?? 1),
+            p1Extra: p1Slot.extraAbility ?? null,
+            p2Extra: isRaid ? null : (p2Slot!.extraAbility ?? null),
+            raidAllies,
             stageId: msg.room.stageId,
           };
           setRoom(msg.room);
@@ -598,7 +773,7 @@ export default function App() {
           setP1Id(nextNet.p1Fighter);
           setP2Id(nextNet.p2Fighter);
           setStageId(nextNet.stageId);
-          setMode('2P');
+          setMode(isRaid ? 'RAID' : '2P');
           setMatchResult(null);
           setShowOnline(false);
           setHud(buildInitialHud(nextNet.p1Fighter, nextNet.p2Fighter));
@@ -607,15 +782,23 @@ export default function App() {
         }
         case 'match:input': {
           const net = onlineMatchRef.current;
-          if (net && net.yourSlot === 0 && msg.fromSlot === 1) {
-            engineRef.current?.setKeyInput(1, msg.input);
+          if (net && net.yourSlot === 0) {
+            if (net.kind === 'raid' && (msg.fromSlot === 1 || msg.fromSlot === 2)) {
+              engineRef.current?.setRaidAllyInput(msg.fromSlot, msg.input);
+            } else if (msg.fromSlot === 1) {
+              engineRef.current?.setKeyInput(1, msg.input);
+            }
           }
           break;
         }
         case 'match:ability': {
           const net = onlineMatchRef.current;
-          if (net && net.yourSlot === 0 && msg.fromSlot === 1) {
-            engineRef.current?.triggerAbilityForSlot(1, msg.slot);
+          if (net && net.yourSlot === 0) {
+            if (net.kind === 'raid' && (msg.fromSlot === 1 || msg.fromSlot === 2)) {
+              engineRef.current?.triggerRaidAllyAbility(msg.fromSlot, msg.slot);
+            } else if (msg.fromSlot === 1) {
+              engineRef.current?.triggerAbilityForSlot(1, msg.slot);
+            }
           }
           break;
         }
@@ -628,17 +811,54 @@ export default function App() {
         }
         case 'match:snapshot': {
           const net = onlineMatchRef.current;
-          if (net && net.yourSlot === 1) {
+          if (net && net.yourSlot !== 0) {
             engineRef.current?.applyNetSnapshot(msg.snapshot);
           }
           break;
         }
         case 'match:end': {
           const net = onlineMatchRef.current;
-          if (net && net.yourSlot === 1) {
-            setMatchResult({ winner: msg.winnerSlot, stats: msg.stats });
+          if (net && net.yourSlot !== 0) {
+            const myFighterId =
+              net.kind === 'raid'
+                ? (net.raidAllies.find((a) => a.slot === net.yourSlot)?.fighterId ?? onlineFighter)
+                : net.p2Fighter;
+            const raidCleared = net.kind === 'raid' && Boolean(msg.stats.raidCleared);
+            const unlockedSukunaExtra = raidCleared && myFighterId === 'sukuna';
+            const myCoins =
+              net.kind === 'raid'
+                ? raidCleared
+                  ? FIXED_PAYOUTS.raid.win
+                  : FIXED_PAYOUTS.raid.loss
+                : msg.winnerSlot === 'draw'
+                  ? FIXED_PAYOUTS.online.draw
+                  : msg.winnerSlot === 1
+                    ? FIXED_PAYOUTS.online.win
+                    : FIXED_PAYOUTS.online.loss;
+            setStats((prev) => {
+              const prevExtras = prev.extraUnlocked.sukuna ?? [];
+              const nextExtras =
+                unlockedSukunaExtra && !prevExtras.includes('summon_mahoraga')
+                  ? { ...prev.extraUnlocked, sukuna: [...prevExtras, 'summon_mahoraga' as ExtraAbilityId] }
+                  : prev.extraUnlocked;
+              const next: PersistentStats = {
+                ...prev,
+                coins: prev.coins + myCoins,
+                totalWins: prev.totalWins + (msg.winnerSlot === (net.kind === 'raid' ? 0 : 1) ? 1 : 0),
+                matchesPlayed: prev.matchesPlayed + 1,
+                extraUnlocked: nextExtras,
+              };
+              saveStats(next);
+              return next;
+            });
+            setMatchResult({
+              winner: msg.winnerSlot,
+              stats: { ...msg.stats, coinsEarned: myCoins, usedSukuna: myFighterId === 'sukuna' },
+            });
             setScreen('MATCH_END');
-            void persistOnlineMatchRecord(net, msg.winnerSlot, msg.matchId);
+            if (net.kind === 'duel') {
+              void persistOnlineMatchRecord(net, msg.winnerSlot, msg.matchId);
+            }
           }
           break;
         }
@@ -716,6 +936,22 @@ export default function App() {
         }
       }
 
+      if (screen === 'PLAYING' && mode === 'TRAINING' && !onlineMatchRef.current && !e.repeat) {
+        if (e.code === 'Tab') {
+          e.preventDefault();
+          setShowTrainingPanel((prev) => !prev);
+          return;
+        }
+        if (e.code === 'KeyT') {
+          engineRef.current?.resetTrainingPositions();
+          return;
+        }
+        if (e.code === 'KeyY') {
+          engineRef.current?.triggerDummyDomainNow();
+          return;
+        }
+      }
+
       keysRef.current.add(e.code);
       syncKeysToEngine();
     };
@@ -740,7 +976,7 @@ export default function App() {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, [screen, showControls, infoFighterId, showOnline, hud.phase, syncKeysToEngine, syncMouseToEngine]);
+  }, [screen, mode, showControls, infoFighterId, showOnline, hud.phase, syncKeysToEngine, syncMouseToEngine]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -754,24 +990,24 @@ export default function App() {
         (snapshot) => setHud(snapshot),
         (winner, mStats) => {
           const activeNet = onlineMatchRef.current;
-          if (activeNet && activeNet.yourSlot === 1) return;
+          if (activeNet && activeNet.yourSlot !== 0) return;
+          if (mode === 'TRAINING' && !activeNet) return;
 
           setMatchResult({ winner, stats: mStats });
           setScreen('MATCH_END');
 
-          if (activeNet && activeNet.yourSlot === 0) {
-            wsClient.send({
-              type: 'match:end',
-              winnerSlot: winner,
-              stats: mStats,
-            });
-            void persistOnlineMatchRecord(activeNet, winner, activeNet.matchId);
-            return;
-          }
+          const isRaidClear = Boolean(mStats.isRaid && mStats.raidCleared);
+          const usedSukuna = Boolean(mStats.isRaid && mStats.usedSukuna);
+          const unlockedExtraNow = isRaidClear && usedSukuna;
 
           setStats((prev) => {
             const won = winner === 0;
             const newStreak = mode === '1P' ? (won ? prev.winStreak + 1 : 0) : prev.winStreak;
+            const prevExtras = prev.extraUnlocked.sukuna ?? [];
+            const nextExtras =
+              unlockedExtraNow && !prevExtras.includes('summon_mahoraga')
+                ? { ...prev.extraUnlocked, sukuna: [...prevExtras, 'summon_mahoraga' as ExtraAbilityId] }
+                : prev.extraUnlocked;
             const next: PersistentStats = {
               ...prev,
               totalWins: prev.totalWins + (won ? 1 : 0),
@@ -780,10 +1016,22 @@ export default function App() {
               bestCombo: Math.max(prev.bestCombo, mStats.p1MaxCombo, mode === '2P' ? mStats.p2MaxCombo : 0),
               matchesPlayed: prev.matchesPlayed + 1,
               coins: prev.coins + mStats.coinsEarned,
+              extraUnlocked: nextExtras,
             };
             saveStats(next);
             return next;
           });
+
+          if (activeNet && activeNet.yourSlot === 0) {
+            wsClient.send({
+              type: 'match:end',
+              winnerSlot: winner,
+              stats: mStats,
+            });
+            if (activeNet.kind === 'duel') {
+              void persistOnlineMatchRecord(activeNet, winner, activeNet.matchId);
+            }
+          }
         }
       );
 
@@ -795,14 +1043,50 @@ export default function App() {
             wsClient.send({ type: 'match:snapshot', snapshot });
           }
         );
-        engine.startMatch(net.p1Fighter, net.p2Fighter, net.stageId, '2P', difficulty);
+        if (net.kind === 'raid') {
+          engine.startRaid(
+            'taming_mahoraga',
+            net.stageId,
+            net.p1Fighter,
+            net.p1Level,
+            net.p1Extra,
+            net.raidAllies.map((a) => ({
+              slot: a.slot,
+              name: a.name,
+              fighterId: a.fighterId,
+              level: a.level,
+              extraAbility: a.extraAbility,
+            }))
+          );
+        } else {
+          engine.startMatch(net.p1Fighter, net.p2Fighter, net.stageId, '2P', difficulty, {
+            p1Level: net.p1Level,
+            p2Level: net.p2Level,
+            p1ExtraAbility: net.p1Extra,
+            p2ExtraAbility: net.p2Extra,
+          });
+        }
       } else {
         engine.setNetworkMode('local');
-        engine.startMatch(p1Id, p2Id, stageId, mode, difficulty);
+        if (mode === 'RAID') {
+          const lv = stats.fighterLevels[p1Id] ?? 1;
+          const ex = stats.equippedExtra[p1Id] ?? null;
+          engine.startRaid('taming_mahoraga', stageId, p1Id, lv, ex, []);
+        } else {
+          engine.startMatch(p1Id, p2Id, stageId, mode, difficulty, {
+            p1Level: stats.fighterLevels[p1Id] ?? 1,
+            p2Level: mode === '2P' ? (stats.fighterLevels[p2Id] ?? 1) : 1,
+            p1ExtraAbility: stats.equippedExtra[p1Id] ?? null,
+            p2ExtraAbility: mode === '2P' ? (stats.equippedExtra[p2Id] ?? null) : null,
+          });
+        }
+        if (mode === 'TRAINING') {
+          engine.setTrainingConfig(trainingConfig);
+        }
       }
       engineRef.current = engine;
     }
-  }, [screen, p1Id, p2Id, stageId, mode, difficulty, persistOnlineMatchRecord]);
+  }, [screen, p1Id, p2Id, stageId, mode, difficulty, trainingConfig, stats.fighterLevels, stats.equippedExtra, persistOnlineMatchRecord]);
 
   const destroyEngine = () => {
     engineRef.current?.stop();
@@ -836,15 +1120,46 @@ export default function App() {
     setHud(buildInitialHud(p1Id, p2Id));
     if (engineRef.current) {
       engineRef.current.startMatch(p1Id, p2Id, stageId, mode, difficulty);
+      if (mode === 'TRAINING') {
+        engineRef.current.setTrainingConfig(trainingConfig);
+      }
       setScreen('PLAYING');
     } else {
       setScreen('PLAYING');
     }
   };
 
+  const handleOpenTraining = () => {
+    sound.unlock();
+    sound.menuConfirm();
+    destroyEngine();
+    setMode('TRAINING');
+    setShowTrainingPanel(true);
+    setMatchResult(null);
+    setSelectSlot(0);
+    setScreen('SELECT');
+  };
+
+  const handleTrainingConfigChange = (partial: Partial<TrainingConfig>) => {
+    sound.unlock();
+    sound.menuSelect();
+    setTrainingConfig((prev) => {
+      const next = { ...prev, ...partial };
+      engineRef.current?.setTrainingConfig(partial);
+      return next;
+    });
+  };
+
+  const handleTrainingSwapFighter = (slot: 0 | 1, fighterId: FighterId) => {
+    sound.unlock();
+    if (slot === 0) setP1Id(fighterId);
+    else setP2Id(fighterId);
+    engineRef.current?.setTrainingFighter(slot, fighterId);
+  };
+
   const handlePickFighter = (id: FighterId) => {
     sound.unlock();
-    const isUnlocked = stats.unlocked.includes(id);
+    const isUnlocked = mode === 'TRAINING' || stats.unlocked.includes(id);
     if (selectSlot === 0 && !isUnlocked) {
       sound.menuSelect();
       setScreen('PACKS');
@@ -861,7 +1176,7 @@ export default function App() {
 
   const handleOpenPack = (tier: PackTierConfig) => {
     if (stats.coins < tier.cost) return null;
-    const fighter = pullFighterFromPack(tier, stats.unlocked);
+    const fighter = pullFighterFromPack(tier);
     const isNew = !stats.unlocked.includes(fighter.id);
     const refundCoins = isNew ? 0 : RARITY_META[fighter.rarity].dupCoins;
 
@@ -877,6 +1192,73 @@ export default function App() {
     });
 
     return { fighter, isNew, refundCoins };
+  };
+
+  const handleUpgradeFighter = (fighterId: FighterId) => {
+    sound.unlock();
+    setStats((prev) => {
+      if (!prev.unlocked.includes(fighterId)) return prev;
+      const curLv = Math.max(1, prev.fighterLevels[fighterId] ?? 1);
+      if (curLv >= MAX_FIGHTER_LEVEL) return prev;
+      const cost = getLevelUpgradeCost(curLv);
+      if (prev.coins < cost) return prev;
+      sound.menuConfirm();
+      const next: PersistentStats = {
+        ...prev,
+        coins: prev.coins - cost,
+        fighterLevels: { ...prev.fighterLevels, [fighterId]: curLv + 1 },
+      };
+      saveStats(next);
+      return next;
+    });
+  };
+
+  const handleEquipExtra = (fighterId: FighterId, extraId: ExtraAbilityId | null) => {
+    sound.unlock();
+    sound.menuSelect();
+    setStats((prev) => {
+      const next: PersistentStats = {
+        ...prev,
+        equippedExtra: { ...prev.equippedExtra, [fighterId]: extraId },
+      };
+      saveStats(next);
+      return next;
+    });
+  };
+
+  const handleOpenCharacters = () => {
+    sound.unlock();
+    sound.menuConfirm();
+    destroyEngine();
+    setMatchResult(null);
+    setScreen('CHARACTERS');
+  };
+
+  const handleOpenRaids = () => {
+    sound.unlock();
+    sound.menuConfirm();
+    setOnlineInitialTab('raids');
+    setShowOnline(true);
+  };
+
+  const handleStartSoloRaid = () => {
+    sound.unlock();
+    sound.menuConfirm();
+    destroyEngine();
+    setOnlineMatch(null);
+    setShowOnline(false);
+    setMatchResult(null);
+    const chosen = stats.unlocked.includes(onlineFighter)
+      ? onlineFighter
+      : stats.unlocked.includes(p1Id)
+        ? p1Id
+        : (stats.unlocked[0] ?? 'goku');
+    setP1Id(chosen);
+    setP2Id('megumi');
+    setStageId('crater');
+    setMode('RAID');
+    setHud(buildInitialHud(chosen, 'megumi'));
+    setScreen('PLAYING');
   };
 
   const handleOpenSelect = () => {
@@ -912,7 +1294,7 @@ export default function App() {
   const handleTouchChange = useCallback((partial: Partial<InputState>) => {
     sound.unlock();
     const net = onlineMatchRef.current;
-    if (net && net.yourSlot === 1) {
+    if (net && net.yourSlot !== 0) {
       const merged: InputState = { ...createEmptyInput(), ...partial };
       wsClient.send({ type: 'match:input', input: merged });
       return;
@@ -921,10 +1303,10 @@ export default function App() {
   }, []);
 
   const handleTriggerAbility = useCallback(
-    (slot: 'skill1' | 'skill2' | 'summon' | 'domain' | 'transform') => {
+    (slot: 'skill1' | 'skill2' | 'summon' | 'domain' | 'transform' | 'extra') => {
       sound.unlock();
       const net = onlineMatchRef.current;
-      if (net && net.yourSlot === 1) {
+      if (net && net.yourSlot !== 0) {
         wsClient.send({ type: 'match:ability', slot });
         return;
       }
@@ -987,6 +1369,14 @@ export default function App() {
 
   const handleSignOut = async () => {
     if (profileRef.current) {
+      if (cloudSaveReadyRef.current) {
+        const current = latestSavePayloadRef.current;
+        const fp = buildSaveFingerprint(current);
+        if (fp !== lastSavedFingerprintRef.current) {
+          await persistCloudSave(profileRef.current.uid, current).catch(() => {});
+          lastSavedFingerprintRef.current = fp;
+        }
+      }
       await updateProfileSettings(profileRef.current.uid, { status: 'offline' }).catch(() => {});
     }
     wsClient.send({ type: 'lobby:leave' });
@@ -1024,19 +1414,60 @@ export default function App() {
   const handleQuickMatch = () => {
     sound.menuConfirm();
     setLobbyError(null);
-    wsClient.send({ type: 'lobby:quickmatch', stageId, fighterId: onlineFighter });
+    const chosen = stats.unlocked.includes(onlineFighter) ? onlineFighter : (stats.unlocked[0] ?? 'goku');
+    wsClient.send({
+      type: 'lobby:quickmatch',
+      stageId,
+      fighterId: chosen,
+      level: stats.fighterLevels[chosen] ?? 1,
+      extraAbility: stats.equippedExtra[chosen] ?? null,
+    });
   };
 
   const handleCreateRoom = (isPublic: boolean) => {
     sound.menuConfirm();
     setLobbyError(null);
-    wsClient.send({ type: 'lobby:create', isPublic, stageId, fighterId: onlineFighter });
+    const chosen = stats.unlocked.includes(onlineFighter) ? onlineFighter : (stats.unlocked[0] ?? 'goku');
+    wsClient.send({
+      type: 'lobby:create',
+      isPublic,
+      stageId,
+      fighterId: chosen,
+      level: stats.fighterLevels[chosen] ?? 1,
+      extraAbility: stats.equippedExtra[chosen] ?? null,
+    });
+  };
+
+  const handleCreateRaid = () => {
+    sound.menuConfirm();
+    setLobbyError(null);
+    const chosen = stats.unlocked.includes(onlineFighter) ? onlineFighter : (stats.unlocked[0] ?? 'goku');
+    wsClient.send({
+      type: 'lobby:createRaid',
+      raidId: 'taming_mahoraga',
+      stageId: 'crater',
+      fighterId: chosen,
+      level: stats.fighterLevels[chosen] ?? 1,
+      extraAbility: stats.equippedExtra[chosen] ?? null,
+    });
+  };
+
+  const handleStartRaid = () => {
+    sound.menuConfirm();
+    wsClient.send({ type: 'raid:start' });
   };
 
   const handleJoinRoom = (code: string) => {
     sound.menuConfirm();
     setLobbyError(null);
-    wsClient.send({ type: 'lobby:join', roomCode: code.toUpperCase(), fighterId: onlineFighter });
+    const chosen = stats.unlocked.includes(onlineFighter) ? onlineFighter : (stats.unlocked[0] ?? 'goku');
+    wsClient.send({
+      type: 'lobby:join',
+      roomCode: code.toUpperCase(),
+      fighterId: chosen,
+      level: stats.fighterLevels[chosen] ?? 1,
+      extraAbility: stats.equippedExtra[chosen] ?? null,
+    });
   };
 
   const handleLeaveRoom = () => {
@@ -1047,10 +1478,16 @@ export default function App() {
   };
 
   const handleSelectOnlineFighter = (id: FighterId) => {
+    if (!stats.unlocked.includes(id)) return;
     sound.menuSelect();
     setOnlineFighter(id);
     if (roomRef.current) {
-      wsClient.send({ type: 'lobby:select', fighterId: id });
+      wsClient.send({
+        type: 'lobby:select',
+        fighterId: id,
+        level: stats.fighterLevels[id] ?? 1,
+        extraAbility: stats.equippedExtra[id] ?? null,
+      });
     }
     if (profileRef.current) {
       void updateProfileSettings(profileRef.current.uid, { favoriteFighter: id });
@@ -1166,6 +1603,58 @@ export default function App() {
               <span className="hidden sm:inline">Wins {stats.totalWins}</span>
             </div>
             <div className="flex items-center gap-2">
+              {profile ? (
+                <button
+                  onClick={() => {
+                    if (saveStatus === 'error' && profileRef.current) {
+                      const uid = profileRef.current.uid;
+                      setSaveStatus('saving');
+                      const run = cloudSaveReadyRef.current
+                        ? persistCloudSave(uid, latestSavePayloadRef.current).then(() => {
+                            lastSavedFingerprintRef.current = buildSaveFingerprint(latestSavePayloadRef.current);
+                          })
+                        : loadAndMergeCloudSave(uid, latestSavePayloadRef.current).then((merged) => {
+                            setStats(merged.payload.stats);
+                            saveStats(merged.payload.stats);
+                            setP1Id(merged.payload.selectedFighter);
+                            setStageId(merged.payload.selectedStage);
+                            lastSavedFingerprintRef.current = merged.fingerprint;
+                            cloudSaveReadyRef.current = true;
+                          });
+                      void run.then(() => setSaveStatus('saved')).catch(() => setSaveStatus('error'));
+                    } else {
+                      handleOpenOnline();
+                    }
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-semibold text-emerald-200 hover:text-white border border-emerald-400/50 bg-[#0d1f1a]/85 transition-colors cursor-pointer whitespace-nowrap"
+                  title="Your progress is saved permanently to your Google account"
+                >
+                  {saveStatus === 'saved' ? (
+                    <Check className="w-4 h-4 text-emerald-300" />
+                  ) : (
+                    <Cloud className="w-4 h-4 text-emerald-300" />
+                  )}
+                  <span className="hidden sm:inline">
+                    {saveStatus === 'saving'
+                      ? 'Saving...'
+                      : saveStatus === 'loading'
+                        ? 'Syncing...'
+                        : saveStatus === 'error'
+                          ? 'Save Retry'
+                          : 'Cloud Saved'}
+                  </span>
+                </button>
+              ) : (
+                <button
+                  onClick={() => void handleSignIn()}
+                  disabled={signingIn}
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-semibold text-emerald-200 hover:text-white border border-emerald-400/55 bg-[#0f241f]/85 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                  title="Sign in with Google to save your progress permanently across devices"
+                >
+                  <Cloud className="w-4 h-4" />
+                  <span>{signingIn ? 'Signing In...' : 'Save Progress'}</span>
+                </button>
+              )}
               <button
                 onClick={handleOpenOnline}
                 className="relative flex items-center gap-1.5 px-3 py-1.5 text-sm font-semibold text-sky-200 hover:text-white border border-sky-400/55 bg-[#101c2d]/85 transition-colors cursor-pointer whitespace-nowrap"
@@ -1241,6 +1730,18 @@ export default function App() {
                 >
                   2P Local
                 </button>
+                <button
+                  onClick={() => {
+                    sound.unlock();
+                    sound.menuSelect();
+                    setMode('TRAINING');
+                  }}
+                  className={`px-4 py-1.5 text-sm font-bold tracking-wide transition-colors cursor-pointer whitespace-nowrap ${
+                    mode === 'TRAINING' ? 'bg-cyan-500 text-[#0b0610]' : 'text-stone-300 hover:text-white'
+                  }`}
+                >
+                  Training
+                </button>
               </div>
 
               {mode === '1P' && (
@@ -1261,6 +1762,11 @@ export default function App() {
                     </button>
                   ))}
                 </div>
+              )}
+              {mode === 'TRAINING' && (
+                <span className="px-3 py-1.5 text-xs font-semibold text-cyan-200 border border-cyan-400/45 bg-cyan-950/60">
+                  ∞ HP · Hit Dummy · Domain Dummy
+                </span>
               )}
             </div>
 
@@ -1285,11 +1791,32 @@ export default function App() {
                 )}
               </button>
               <button
+                onClick={handleOpenCharacters}
+                className="inline-flex items-center gap-2 px-6 py-3 text-lg font-bold tracking-wide text-emerald-100 hover:text-white border-2 border-emerald-400/70 bg-[#0d241c]/90 hover:bg-[#13352a] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Shield className="w-5 h-5 text-emerald-300" />
+                <span>Characters</span>
+              </button>
+              <button
+                onClick={handleOpenRaids}
+                className="inline-flex items-center gap-2 px-6 py-3 text-lg font-bold tracking-wide text-amber-100 hover:text-white border-2 border-amber-400/80 bg-[#2a1407]/90 hover:bg-[#3c1d0a] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Flame className="w-5 h-5 text-amber-300" />
+                <span>Raids</span>
+              </button>
+              <button
                 onClick={handleOpenPacks}
                 className="inline-flex items-center gap-2 px-6 py-3 text-lg font-bold tracking-wide text-amber-200 hover:text-white border-2 border-amber-400/60 bg-[#1b1026]/85 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <PackageOpen className="w-5 h-5" />
                 <span>Open Packs</span>
+              </button>
+              <button
+                onClick={handleOpenTraining}
+                className="inline-flex items-center gap-2 px-5 py-3 text-lg font-bold tracking-wide text-cyan-100 hover:text-white border-2 border-cyan-400/70 bg-[#0b1f29]/90 hover:bg-[#113140] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Target className="w-5 h-5 text-cyan-300" />
+                <span>Training</span>
               </button>
               <button
                 onClick={() => handleStartFight()}
@@ -1300,6 +1827,18 @@ export default function App() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* CHARACTERS / LEVELING & EXTRA ABILITIES SCREEN */}
+      {screen === 'CHARACTERS' && (
+        <CharactersScreen
+          stats={stats}
+          onUpgradeFighter={handleUpgradeFighter}
+          onEquipExtra={handleEquipExtra}
+          onOpenRaid={handleOpenRaids}
+          onOpenPacks={handleOpenPacks}
+          onBack={handleBackToTitle}
+        />
       )}
 
       {/* PACK OPENING SCREEN */}
@@ -1328,7 +1867,7 @@ export default function App() {
               </button>
               <span className="text-white/20" aria-hidden="true">|</span>
               <h2 className="font-display text-2xl font-bold tracking-wide text-white">
-                Select Legend &amp; Stage
+                {mode === 'TRAINING' ? 'Training Lab — All Legends Unlocked' : 'Select Legend & Stage'}
               </h2>
             </div>
 
@@ -1432,7 +1971,7 @@ export default function App() {
                   onClick={() => {
                     sound.unlock();
                     sound.menuSelect();
-                    if (!stats.unlocked.includes(p2Id)) {
+                    if (mode !== 'TRAINING' && !stats.unlocked.includes(p2Id)) {
                       setInfoFighterId(p2Id);
                       return;
                     }
@@ -1440,7 +1979,7 @@ export default function App() {
                     setP2Id(p1Id);
                   }}
                   title={
-                    stats.unlocked.includes(p2Id)
+                    mode === 'TRAINING' || stats.unlocked.includes(p2Id)
                       ? 'Swap Player 1 and Opponent'
                       : 'Unlock P2 in Packs to swap (click to view stats)'
                   }
@@ -1466,7 +2005,7 @@ export default function App() {
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-row-reverse items-center gap-2 text-xs">
                     <span className="font-pixel text-[10px] text-sky-400">
-                      {mode === '1P' ? `Opponent (${difficulty})` : 'Player 2'}
+                      {mode === '1P' ? `Opponent (${difficulty})` : mode === 'TRAINING' ? 'Training Dummy' : 'Player 2'}
                     </span>
                     <span aria-hidden="true">·</span>
                     <span style={{ color: RARITY_META[p2Config.rarity].color }}>
@@ -1568,7 +2107,7 @@ export default function App() {
                       sound.unlock();
                       sound.menuSelect();
                       const pool =
-                        selectSlot === 0
+                        selectSlot === 0 && mode !== 'TRAINING'
                           ? FIGHTERS.filter((f) => stats.unlocked.includes(f.id))
                           : FIGHTERS;
                       if (pool.length === 0) return;
@@ -1595,7 +2134,7 @@ export default function App() {
                       ? Boolean(f.domain.isDomain)
                       : f.series === seriesFilter
                 ).map((f) => {
-                  const isUnlocked = stats.unlocked.includes(f.id);
+                  const isUnlocked = mode === 'TRAINING' || stats.unlocked.includes(f.id);
                   const lockedForSlot = selectSlot === 0 && !isUnlocked;
                   const isP1 = p1Id === f.id;
                   const isP2 = p2Id === f.id;
@@ -1726,10 +2265,14 @@ export default function App() {
 
               <button
                 onClick={() => handleStartFight()}
-                className="w-full lg:w-auto inline-flex items-center justify-center gap-2.5 bg-rose-600 hover:bg-rose-500 active:translate-y-0.5 text-white font-display text-3xl font-extrabold tracking-wider px-12 py-5 border-2 border-amber-200/85 shadow-[0_6px_0_#520a18] transition-all cursor-pointer whitespace-nowrap"
+                className={`w-full lg:w-auto inline-flex items-center justify-center gap-2.5 active:translate-y-0.5 font-display text-3xl font-extrabold tracking-wider px-12 py-5 border-2 transition-all cursor-pointer whitespace-nowrap ${
+                  mode === 'TRAINING'
+                    ? 'bg-cyan-500 hover:bg-cyan-400 text-[#0b0610] border-cyan-100/90 shadow-[0_6px_0_#0e4f63]'
+                    : 'bg-rose-600 hover:bg-rose-500 text-white border-amber-200/85 shadow-[0_6px_0_#520a18]'
+                }`}
               >
-                <Swords className="w-6 h-6" />
-                <span>Fight</span>
+                {mode === 'TRAINING' ? <Target className="w-6 h-6" /> : <Swords className="w-6 h-6" />}
+                <span>{mode === 'TRAINING' ? 'Start Lab' : 'Fight'}</span>
               </button>
             </div>
           </div>
@@ -1788,6 +2331,21 @@ export default function App() {
             onTriggerAbility={handleTriggerAbility}
           />
 
+          {screen === 'PLAYING' && mode === 'TRAINING' && !onlineMatch && !hud.domainClash && (
+            <TrainingPanel
+              config={trainingConfig}
+              p1Id={hud.p1.id}
+              p2Id={hud.p2.id}
+              open={showTrainingPanel}
+              onToggleOpen={() => setShowTrainingPanel((prev) => !prev)}
+              onChangeConfig={handleTrainingConfigChange}
+              onSwapFighter={handleTrainingSwapFighter}
+              onTriggerDummyDomain={() => engineRef.current?.triggerDummyDomainNow()}
+              onResetPositions={() => engineRef.current?.resetTrainingPositions()}
+              onResetMeters={() => engineRef.current?.resetTrainingMeters()}
+            />
+          )}
+
           {screen === 'PLAYING' && hud.domainClash && (
             <DomainClashOverlay
               clash={hud.domainClash}
@@ -1834,6 +2392,44 @@ export default function App() {
                   >
                     Back to Battle
                   </button>
+                  {/* Live Add Friend inside active online 1v1 or raid! */}
+                  {(() => {
+                    const targets =
+                      onlineMatch.kind === 'raid'
+                        ? [
+                            ...(onlineMatch.yourSlot !== 0
+                              ? [{ uid: onlineMatch.p1Uid, name: onlineMatch.p1Name, code: onlineMatch.p1FriendCode }]
+                              : []),
+                            ...onlineMatch.raidAllies
+                              .filter((a) => a.slot !== onlineMatch.yourSlot)
+                              .map((a) => ({ uid: a.uid, name: a.name, code: a.friendCode })),
+                          ]
+                        : [
+                            onlineMatch.yourSlot === 0
+                              ? { uid: onlineMatch.p2Uid, name: onlineMatch.p2Name, code: onlineMatch.p2FriendCode }
+                              : { uid: onlineMatch.p1Uid, name: onlineMatch.p1Name, code: onlineMatch.p1FriendCode },
+                          ];
+                    return targets
+                      .filter((t) => t.code && !friends.some((fr) => fr.uidA === t.uid || fr.uidB === t.uid))
+                      .map((t) => (
+                        <button
+                          key={t.uid}
+                          onClick={() => {
+                            void handleSendFriendRequest(t.code).then((res) => {
+                              setLiveFriendMsg(res.message);
+                              window.setTimeout(() => setLiveFriendMsg(null), 2600);
+                            });
+                          }}
+                          className="w-full inline-flex items-center justify-center gap-2 py-2 bg-sky-950/75 hover:bg-sky-900/80 text-sky-100 font-display text-lg font-bold border border-sky-400/50 cursor-pointer"
+                        >
+                          <UserPlus className="w-4 h-4" />
+                          <span>Add Friend: {t.name}</span>
+                        </button>
+                      ));
+                  })()}
+                  {liveFriendMsg && (
+                    <div className="text-xs text-emerald-300 font-semibold">{liveFriendMsg}</div>
+                  )}
                   <button
                     onClick={() => setShowControls(true)}
                     className="w-full py-2.5 bg-[#20142c] hover:bg-[#2c1c3d] text-stone-100 font-display text-lg font-bold border border-white/15 cursor-pointer"
@@ -1927,6 +2523,13 @@ export default function App() {
                     <Coins className="w-4 h-4" />
                     <span>+{matchResult.stats.coinsEarned} Coins (Total {stats.coins})</span>
                   </div>
+                  {matchResult.stats.isRaid && matchResult.stats.raidCleared && (
+                    <div className="mt-2 px-3 py-1.5 border border-amber-400/60 bg-amber-500/15 text-xs font-bold text-amber-200">
+                      {matchResult.stats.usedSukuna
+                        ? 'UNLOCKED FOR SUKUNA: Summon Mahoraga (Characters → Key 5)!'
+                        : 'Clear this raid using SUKUNA to unlock Summon Mahoraga (Key 5).'}
+                    </div>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-2 gap-3 border-y border-white/10 py-4 mb-5 text-sm">
@@ -2027,6 +2630,9 @@ export default function App() {
           matchHistory={matchHistory}
           selectedFighter={onlineFighter}
           selectedStage={stageId}
+          unlockedFighters={stats.unlocked}
+          fighterLevels={stats.fighterLevels}
+          initialTab={onlineInitialTab}
           onSignIn={() => void handleSignIn()}
           onSignOut={() => void handleSignOut()}
           onUpdateName={handleUpdateDisplayName}
@@ -2039,6 +2645,9 @@ export default function App() {
           onRemoveFriend={removeFriendship}
           onQuickMatch={handleQuickMatch}
           onCreateRoom={handleCreateRoom}
+          onCreateRaid={handleCreateRaid}
+          onStartRaid={handleStartRaid}
+          onStartSoloRaid={handleStartSoloRaid}
           onJoinRoom={handleJoinRoom}
           onLeaveRoom={handleLeaveRoom}
           onSelectFighter={handleSelectOnlineFighter}
@@ -2050,6 +2659,7 @@ export default function App() {
           onClose={() => {
             setOnlineNotice(null);
             setShowOnline(false);
+            setOnlineInitialTab('arena');
           }}
         />
       )}

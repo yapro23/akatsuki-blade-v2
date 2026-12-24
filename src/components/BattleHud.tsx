@@ -16,7 +16,7 @@ interface BattleHudProps {
   onPause: () => void;
   onOpenControls: () => void;
   onTouchChange: (partial: Partial<InputState>) => void;
-  onTriggerAbility: (slot: 'skill1' | 'skill2' | 'summon' | 'domain' | 'transform') => void;
+  onTriggerAbility: (slot: 'skill1' | 'skill2' | 'summon' | 'domain' | 'transform' | 'extra') => void;
 }
 
 const ABILITY_SLOTS: Array<'skill1' | 'skill2' | 'summon' | 'domain'> = [
@@ -105,6 +105,11 @@ export function BattleHud({
                   <span className="font-pixel text-[11px] sm:text-xs text-white text-stroke-sm truncate">
                     {hud.p1.name}
                   </span>
+                  {hud.p1.level && (
+                    <span className="font-pixel text-[8px] px-1 py-0.5 bg-amber-500/20 border border-amber-400/45 text-amber-200 leading-none">
+                      LV{hud.p1.level}
+                    </span>
+                  )}
                   <span
                     className={`hidden sm:inline font-pixel text-[9px] truncate text-stroke-sm ${
                       hud.p1.formLevel === 2
@@ -174,13 +179,17 @@ export function BattleHud({
                 </div>
                 <span
                   className={`font-pixel text-[8px] sm:text-[9px] tracking-wide whitespace-nowrap text-stroke-sm ${
-                    hud.p1.isMahoragaSwapReady || hud.p1.nextFormReady ? 'text-amber-300' : 'text-stone-300/85'
+                    hud.p1.formLockedLevel
+                      ? 'text-rose-300'
+                      : hud.p1.isMahoragaSwapReady || hud.p1.nextFormReady
+                        ? 'text-amber-300'
+                        : 'text-stone-300/85'
                   }`}
                 >
-                  {hud.p1.isMahoragaSwapReady
-                    ? `G SWAP: ${hud.p1.nextFormName.toUpperCase()}`
-                    : isMaxForm
-                      ? 'MAX FORM'
+                  {isMaxForm
+                    ? 'MAX FORM'
+                    : hud.p1.formLockedLevel
+                      ? `LV ${hud.p1.formLockedLevel} FOR FORM`
                       : hud.p1.nextFormReady
                         ? `AWAKEN READY [G]`
                         : `AWK ${hud.p1.awaken}%`}
@@ -225,15 +234,29 @@ export function BattleHud({
 
           {/* Center Round Timer */}
           <div className="shrink-0 flex flex-col items-center px-1 sm:px-2">
-            <div className="font-pixel text-[8px] sm:text-[9px] text-amber-300/90 text-stroke-sm tracking-widest leading-none mb-0.5">
-              R{hud.roundNumber}
+            <div
+              className={`font-pixel text-[8px] sm:text-[9px] text-stroke-sm tracking-widest leading-none mb-0.5 ${
+                hud.raid
+                  ? 'text-amber-300'
+                  : hud.isTraining
+                    ? 'text-cyan-300'
+                    : 'text-amber-300/90'
+              }`}
+            >
+              {hud.raid ? `P${hud.raid.phase} RAID` : hud.isTraining ? 'LAB' : `R${hud.roundNumber}`}
             </div>
             <div
               className={`font-pixel text-xl sm:text-3xl leading-none font-bold text-stroke-dark font-mono-num ${
-                timerUrgent ? 'text-rose-400' : 'text-[#fff7ed]'
+                hud.raid
+                  ? 'text-amber-200'
+                  : hud.isTraining
+                    ? 'text-cyan-200'
+                    : timerUrgent
+                      ? 'text-rose-400'
+                      : 'text-[#fff7ed]'
               }`}
             >
-              {String(Math.max(0, hud.timer)).padStart(2, '0')}
+              {hud.raid ? `P${hud.raid.phase}` : hud.isTraining ? '∞' : String(Math.max(0, hud.timer)).padStart(2, '0')}
             </div>
           </div>
 
@@ -268,14 +291,24 @@ export function BattleHud({
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0" aria-label={`Player 2 round wins: ${hud.p2.wins}`}>
-                  {Array.from({ length: WINS_NEEDED }).map((_, i) => (
-                    <span
-                      key={i}
-                      className={`inline-block w-2.5 h-2.5 sm:w-3 sm:h-3 rotate-45 border border-black/80 ${
-                        i < hud.p2.wins ? 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.85)]' : 'bg-stone-800/80'
-                      }`}
-                    />
-                  ))}
+                  {hud.raid ? (
+                    <span className="font-pixel text-[7px] sm:text-[8px] px-1.5 py-0.5 bg-amber-950/90 border border-amber-400/60 text-amber-200 uppercase">
+                      {hud.raid.bossName}
+                    </span>
+                  ) : hud.isTraining ? (
+                    <span className="font-pixel text-[7px] sm:text-[8px] px-1.5 py-0.5 bg-cyan-950/90 border border-cyan-400/50 text-cyan-200 uppercase">
+                      DUMMY · {(hud.dummyBehavior ?? 'stand').toUpperCase()}
+                    </span>
+                  ) : (
+                    Array.from({ length: WINS_NEEDED }).map((_, i) => (
+                      <span
+                        key={i}
+                        className={`inline-block w-2.5 h-2.5 sm:w-3 sm:h-3 rotate-45 border border-black/80 ${
+                          i < hud.p2.wins ? 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.85)]' : 'bg-stone-800/80'
+                        }`}
+                      />
+                    ))
+                  )}
                   <span className="hidden md:inline font-mono-num text-[11px] text-stone-300/90 text-stroke-sm ml-1">
                     {Math.max(0, Math.round(hud.p2.hp))}/{hud.p2.maxHp}
                   </span>
@@ -396,6 +429,33 @@ export function BattleHud({
               ) : null}{' '}
               · <span className="font-mono-num text-amber-200">{hud.activeDomain.remainingSec}s</span>
             </span>
+          </div>
+        )}
+
+        {/* Active Raid Party Allies Compact Strip */}
+        {hud.raid && hud.raid.allies.length > 0 && (
+          <div className="mx-auto max-w-6xl mt-1.5 flex flex-wrap gap-2 px-1 sm:px-2">
+            {hud.raid.allies.map((ally) => {
+              const pct = Math.max(0, Math.min(100, (ally.hp / Math.max(1, ally.maxHp)) * 100));
+              return (
+                <div
+                  key={ally.slot}
+                  className={`w-36 bg-[#0d0814]/85 border px-2 py-1 ${
+                    ally.ko ? 'border-rose-500/50 opacity-60' : 'border-sky-400/40'
+                  }`}
+                >
+                  <div className="flex justify-between items-center text-[8px] font-pixel leading-none mb-1">
+                    <span className="truncate text-sky-200">{ally.name}</span>
+                    <span className="font-mono-num text-stone-300 ml-1">
+                      {ally.ko ? 'KO' : `${ally.hp}/${ally.maxHp}`}
+                    </span>
+                  </div>
+                  <div className="h-1 bg-black/70 overflow-hidden">
+                    <div className="h-full bg-sky-400 transition-all duration-100" style={{ width: `${pct}%` }} />
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
 
@@ -757,7 +817,58 @@ export function BattleHud({
               );
             })}
 
-            {/* [G] Awaken / Transform / Mahoraga Swap Slot */}
+            {/* [5] Extra Ability Slot (unlocked via Raids & equipped in Characters) */}
+            {hud.p1.extra && (() => {
+              const ex = hud.p1.extra;
+              const cdPct = ex.maxCd > 0 ? Math.max(0, Math.min(100, (ex.cd / ex.maxCd) * 100)) : 0;
+              const cdSec = Math.ceil(ex.cd / 60);
+              return (
+                <button
+                  onClick={() => onTriggerAbility('extra')}
+                  title={`${ex.name} [5 / U]`}
+                  className={`relative w-32 h-15 px-2.5 py-1.5 flex flex-col justify-between text-left border-2 overflow-hidden transition-transform cursor-pointer ${
+                    ex.ready ? 'hover:-translate-y-0.5' : 'opacity-80'
+                  }`}
+                  style={{
+                    background: 'linear-gradient(160deg, #3b1f06 0%, #160c1f 75%)',
+                    borderColor: ex.active ? '#ffffff' : ex.ready ? '#fde047' : 'rgba(253,224,71,0.35)',
+                    boxShadow: ex.active
+                      ? '0 0 20px rgba(253,224,71,0.8)'
+                      : ex.ready
+                        ? '0 0 14px rgba(251,191,36,0.45)'
+                        : undefined,
+                  }}
+                >
+                  <div className="pointer-events-none absolute inset-x-0 top-0 h-0.5 bg-amber-300" />
+                  {!ex.ready && (
+                    <div
+                      className="absolute inset-x-0 bottom-0 bg-black/75 pointer-events-none"
+                      style={{ height: `${cdPct}%` }}
+                    />
+                  )}
+                  <div className="relative z-10 flex items-center justify-between w-full">
+                    <span className="font-pixel text-[10px] leading-none px-1 py-0.5 bg-black/70 border border-amber-300/60 text-amber-200">
+                      5
+                    </span>
+                    <span className="font-pixel text-[8px] tracking-wider uppercase text-amber-300">
+                      {ex.active ? 'ACTIVE' : 'EXTRA'}
+                    </span>
+                  </div>
+                  <div className="relative z-10 flex items-baseline justify-between gap-1">
+                    <span className="font-display text-base font-bold leading-none text-white truncate">
+                      {ex.shortLabel}
+                    </span>
+                    {!ex.ready && (
+                      <span className="font-mono-num font-pixel text-[10px] text-amber-200 shrink-0">
+                        {cdSec}s
+                      </span>
+                    )}
+                  </div>
+                </button>
+              );
+            })()}
+
+            {/* [G] Awaken / Transform Slot */}
             <button
               onClick={() => onTriggerAbility('transform')}
               title={
@@ -799,15 +910,17 @@ export function BattleHud({
                 </span>
                 <span
                   className={`font-pixel text-[8px] tracking-wider uppercase ${
-                    hud.p1.isMahoragaSwapReady || isMaxForm || hud.p1.nextFormReady
-                      ? 'text-amber-300'
-                      : 'text-stone-400'
+                    hud.p1.formLockedLevel
+                      ? 'text-rose-300'
+                      : hud.p1.isMahoragaSwapReady || isMaxForm || hud.p1.nextFormReady
+                        ? 'text-amber-300'
+                        : 'text-stone-400'
                   }`}
                 >
-                  {hud.p1.isMahoragaSwapReady
-                    ? 'SWAP'
-                    : isMaxForm
-                      ? 'PEAK'
+                  {isMaxForm
+                    ? 'PEAK'
+                    : hud.p1.formLockedLevel
+                      ? `LV ${hud.p1.formLockedLevel}`
                       : hud.p1.nextFormReady
                         ? 'READY'
                         : 'FORM'}
@@ -862,6 +975,18 @@ export function BattleHud({
                 </button>
               );
             })}
+            {hud.p1.extra && (
+              <button
+                onClick={() => onTriggerAbility('extra')}
+                className="flex-1 max-w-[70px] py-1.5 px-1 border bg-[#2d1a07]/95 text-center"
+                style={{ borderColor: hud.p1.extra.ready ? '#fde047' : 'rgba(253,224,71,0.25)' }}
+              >
+                <div className="font-pixel text-[8px] text-amber-200 truncate">{hud.p1.extra.shortLabel}</div>
+                <div className="font-mono-num font-pixel text-[8px] text-amber-100 mt-0.5">
+                  {hud.p1.extra.ready ? '5' : `${Math.ceil(hud.p1.extra.cd / 60)}s`}
+                </div>
+              </button>
+            )}
             <button
               onClick={() => onTriggerAbility('transform')}
               className="flex-1 max-w-[70px] py-1.5 px-1 border bg-[#1c1026]/90 text-center"

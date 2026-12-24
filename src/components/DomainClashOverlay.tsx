@@ -1070,7 +1070,7 @@ export function DomainClashOverlay({ clash, mode, onTap, onSkipIntro }: DomainCl
               )}
               <div className="text-right min-w-0">
                 <div className="font-pixel text-[10px] sm:text-xs text-sky-300 text-stroke-sm">
-                  {mode === '1P' ? 'AI' : 'P2'}
+                  {mode === '1P' ? 'AI' : mode === 'TRAINING' ? 'DUMMY' : 'P2'}
                 </div>
                 <div className="font-display text-3xl sm:text-5xl font-black text-white leading-none text-stroke-dark truncate">
                   {clash.p2Name}

@@ -1,8 +1,97 @@
-export type ScreenState = 'TITLE' | 'SELECT' | 'PACKS' | 'PLAYING' | 'PAUSED' | 'MATCH_END';
+export type ScreenState = 'TITLE' | 'SELECT' | 'PACKS' | 'CHARACTERS' | 'PLAYING' | 'PAUSED' | 'MATCH_END';
 
 export type RoundPhase = 'INTRO' | 'FIGHT' | 'CUTIN' | 'DOMAIN_CLASH' | 'ROUND_END';
 
-export type GameMode = '1P' | '2P';
+export type GameMode = '1P' | '2P' | 'TRAINING' | 'RAID';
+
+export type RaidId = 'taming_mahoraga';
+
+export type ExtraAbilityId = 'summon_mahoraga';
+
+export interface ExtraAbilityConfig {
+  id: ExtraAbilityId;
+  name: string;
+  shortLabel: string;
+  description: string;
+  sourceLabel: string;
+  allowedFighters: FighterId[];
+  cooldownFrames: number;
+  durationFrames: number;
+  color: string;
+  brightColor: string;
+}
+
+export const EXTRA_ABILITIES: Record<ExtraAbilityId, ExtraAbilityConfig> = {
+  summon_mahoraga: {
+    id: 'summon_mahoraga',
+    name: 'Summon Mahoraga',
+    shortLabel: 'Mahoraga',
+    description:
+      'Calls forth the Eight-Handled Sword Divergent Sila Divine General. Actively uses Wheel Adaptation (heals & grants armor while breaking domain stun), Dharma Slash waves, Judgment Slams, and sword combos.',
+    sourceLabel: 'Clear "Taming Mahoraga" Raid as Sukuna',
+    allowedFighters: ['sukuna'],
+    cooldownFrames: 540,
+    durationFrames: 480,
+    color: '#f8fafc',
+    brightColor: '#fde047',
+  },
+};
+
+export const MAX_FIGHTER_LEVEL = 15;
+export const FORM1_UNLOCK_LEVEL = 5;
+export const FORM2_UNLOCK_LEVEL = 10;
+
+export function getLevelUpgradeCost(currentLevel: number): number {
+  if (currentLevel >= MAX_FIGHTER_LEVEL) return 0;
+  return Math.round(90 + (currentLevel - 1) * 55 + Math.max(0, currentLevel - 4) * 30);
+}
+
+export function getLevelHpMult(level: number): number {
+  const clamped = Math.max(1, Math.min(MAX_FIGHTER_LEVEL, level));
+  return 1 + (clamped - 1) * 0.04;
+}
+
+export function getLevelDmgMult(level: number): number {
+  const clamped = Math.max(1, Math.min(MAX_FIGHTER_LEVEL, level));
+  return 1 + (clamped - 1) * 0.035;
+}
+
+export const FIXED_PAYOUTS = {
+  bot: {
+    easy: { win: 50, loss: 15 },
+    normal: { win: 100, loss: 25 },
+    hard: { win: 180, loss: 40 },
+  },
+  online: {
+    win: 150,
+    loss: 60,
+    draw: 90,
+  },
+  raid: {
+    win: 500,
+    loss: 150,
+  },
+} as const;
+
+export type DummyBehavior = 'stand' | 'block' | 'hit' | 'domain' | 'ai';
+
+export interface TrainingConfig {
+  dummyInfiniteHp: boolean;
+  playerInfiniteHp: boolean;
+  infiniteAwaken: boolean;
+  zeroCooldowns: boolean;
+  dummyBehavior: DummyBehavior;
+  domainIntervalSec: number;
+}
+
+export const DEFAULT_TRAINING_CONFIG: TrainingConfig = {
+  dummyInfiniteHp: true,
+  playerInfiniteHp: true,
+  infiniteAwaken: true,
+  zeroCooldowns: true,
+  dummyBehavior: 'stand',
+  domainIntervalSec: 6,
+};
 
 export type AIDifficulty = 'easy' | 'normal' | 'hard';
 
@@ -162,8 +251,8 @@ export const PACK_TIERS: PackTierConfig[] = [
     cost: 100,
     accent: '#38bdf8',
     secondary: '#1e3a5f',
-    guaranteeLabel: 'Standard Odds',
-    odds: { common: 0, rare: 42, epic: 34, legendary: 16, mythic: 8 },
+    guaranteeLabel: '60% R · 30% E · 7% L · 3% M',
+    odds: { common: 0, rare: 60, epic: 30, legendary: 7, mythic: 3 },
   },
   {
     id: 'gold',
@@ -172,28 +261,28 @@ export const PACK_TIERS: PackTierConfig[] = [
     cost: 220,
     accent: '#fbbf24',
     secondary: '#78350f',
-    guaranteeLabel: 'Epic or Better',
-    odds: { common: 0, rare: 0, epic: 48, legendary: 34, mythic: 18 },
+    guaranteeLabel: '65% E · 25% L · 10% M',
+    odds: { common: 0, rare: 0, epic: 65, legendary: 25, mythic: 10 },
   },
   {
     id: 'mythic',
     name: 'Domain Expansion Box',
-    subtitle: 'Gojo & Sukuna Boosted',
+    subtitle: 'Boosted Legendary & Mythic',
     cost: 360,
     accent: '#c084fc',
     secondary: '#4c1d95',
-    guaranteeLabel: 'High Mythic Rate',
-    odds: { common: 0, rare: 0, epic: 20, legendary: 42, mythic: 38 },
+    guaranteeLabel: '40% E · 42% L · 18% M',
+    odds: { common: 0, rare: 0, epic: 40, legendary: 42, mythic: 18 },
   },
   {
     id: 'vault',
     name: 'Legend Vault',
-    subtitle: 'Guaranteed Legendary+ · Mythic Boosted',
+    subtitle: 'Guaranteed Legendary or Mythic',
     cost: 480,
     accent: '#fb7185',
     secondary: '#881337',
-    guaranteeLabel: 'Legendary or Mythic',
-    odds: { common: 0, rare: 0, epic: 0, legendary: 44, mythic: 56 },
+    guaranteeLabel: '70% L · 30% M',
+    odds: { common: 0, rare: 0, epic: 0, legendary: 70, mythic: 30 },
   },
 ];
 
@@ -489,6 +578,9 @@ export interface FighterRuntime {
   cdSkill2: number;
   cdSummon: number;
   cdDomain: number;
+  cdExtra: number;
+  extraAbility: ExtraAbilityId | null;
+  level: number;
   comboCount: number;
   comboDamage: number;
   comboTimer: number;
@@ -514,6 +606,7 @@ export interface FighterRuntime {
   prevDomain: boolean;
   prevTransform: boolean;
   prevDash: boolean;
+  prevExtra: boolean;
 }
 
 export interface SummonRuntime {
@@ -533,6 +626,9 @@ export interface SummonRuntime {
   attackCooldown: number;
   attackAnim: number;
   frame: number;
+  isExtraSummon?: boolean;
+  specialCooldown?: number;
+  specialStep?: number;
 }
 
 export interface DomainSlash {
@@ -960,9 +1056,12 @@ export interface HudSnapshot {
     accent: string;
     nextFormReady: boolean;
     nextFormName: string;
+    level?: number;
+    formLockedLevel?: number | null;
     isMahoragaSwapReady?: boolean;
     isPlayingMahoraga?: boolean;
     abilities: AbilityHudState[];
+    extra?: AbilityHudState | null;
   };
   p2: {
     id: FighterId;
@@ -979,6 +1078,7 @@ export interface HudSnapshot {
     combo: number;
     comboDamage: number;
     guardPct: number;
+    level?: number;
     statusBadges: Array<{ label: string; color: string; bg: string }>;
     accent: string;
   };
@@ -991,6 +1091,22 @@ export interface HudSnapshot {
   cutIn: CutInBanner | null;
   domainClash: DomainClashHud | null;
   matchWinner: 0 | 1 | 'draw' | null;
+  isTraining?: boolean;
+  dummyBehavior?: DummyBehavior;
+  raid?: {
+    raidId: RaidId;
+    phase: 1 | 2;
+    bossName: string;
+    partySize: number;
+    allies: Array<{
+      slot: 1 | 2;
+      name: string;
+      fighterId: FighterId;
+      hp: number;
+      maxHp: number;
+      ko: boolean;
+    }>;
+  } | null;
   matchStats: {
     winnerName: string;
     p1MaxCombo: number;
@@ -1000,6 +1116,10 @@ export interface HudSnapshot {
     roundsPlayed: number;
     perfectWin: boolean;
     coinsEarned: number;
+    isRaid?: boolean;
+    raidId?: RaidId;
+    raidCleared?: boolean;
+    usedSukuna?: boolean;
   } | null;
 }
 
@@ -1017,6 +1137,7 @@ export interface InputState {
   domain: boolean;
   transform: boolean;
   dash: boolean;
+  extra: boolean;
 }
 
 export interface PersistentStats {
@@ -1028,6 +1149,9 @@ export interface PersistentStats {
   coins: number;
   unlocked: FighterId[];
   packsOpened: number;
+  fighterLevels: Partial<Record<FighterId, number>>;
+  extraUnlocked: Partial<Record<FighterId, ExtraAbilityId[]>>;
+  equippedExtra: Partial<Record<FighterId, ExtraAbilityId | null>>;
 }
 
 export function createEmptyInput(): InputState {
@@ -1045,5 +1169,6 @@ export function createEmptyInput(): InputState {
     domain: false,
     transform: false,
     dash: false,
+    extra: false,
   };
 }

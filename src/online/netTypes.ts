@@ -4,12 +4,14 @@ import {
   CloneActor,
   CutInBanner,
   DomainRuntime,
+  ExtraAbilityId,
   FighterId,
   FighterState,
   HudSnapshot,
   InputState,
   Particle,
   Projectile,
+  RaidId,
   RoundPhase,
   StageId,
   SummonRuntime,
@@ -20,16 +22,21 @@ export interface OnlinePlayerSlot {
   displayName: string;
   friendCode: string;
   fighterId: FighterId;
+  level?: number;
+  extraAbility?: ExtraAbilityId | null;
   ready: boolean;
   connected: boolean;
 }
 
 export interface OnlineRoomState {
   roomCode: string;
+  kind?: 'duel' | 'raid';
+  raidId?: RaidId;
+  maxPlayers?: 2 | 3;
   isPublic: boolean;
   stageId: StageId;
   status: 'waiting' | 'in_match' | 'finished';
-  players: [OnlinePlayerSlot | null, OnlinePlayerSlot | null];
+  players: Array<OnlinePlayerSlot | null>;
   matchId: string | null;
 }
 
@@ -65,6 +72,7 @@ export interface NetFighterSnapshot {
   comboCount: number;
   comboDamage: number;
   isPlayingMahoraga?: boolean;
+  name?: string;
 }
 
 export interface NetMatchSnapshot {
@@ -79,6 +87,7 @@ export interface NetMatchSnapshot {
   screenFlashAlpha: number;
   screenFlashColor: string;
   fighters: [NetFighterSnapshot, NetFighterSnapshot];
+  raidAllies?: NetFighterSnapshot[];
   projectiles: Projectile[];
   summons: SummonRuntime[];
   clones?: CloneActor[];
@@ -100,18 +109,61 @@ export interface NetMatchSnapshot {
   recentParticles: Particle[];
 }
 
+export type AbilitySlotKey = 'skill1' | 'skill2' | 'summon' | 'domain' | 'transform' | 'extra';
+
 export type ClientWsMessage =
-  | { type: 'auth'; uid: string; displayName: string; friendCode: string; fighterId: FighterId }
-  | { type: 'lobby:create'; isPublic: boolean; stageId: StageId; fighterId: FighterId }
-  | { type: 'lobby:join'; roomCode: string; fighterId: FighterId }
-  | { type: 'lobby:quickmatch'; stageId: StageId; fighterId: FighterId }
+  | {
+      type: 'auth';
+      uid: string;
+      displayName: string;
+      friendCode: string;
+      fighterId: FighterId;
+      level?: number;
+      extraAbility?: ExtraAbilityId | null;
+    }
+  | {
+      type: 'lobby:create';
+      isPublic: boolean;
+      stageId: StageId;
+      fighterId: FighterId;
+      level?: number;
+      extraAbility?: ExtraAbilityId | null;
+    }
+  | {
+      type: 'lobby:createRaid';
+      raidId: RaidId;
+      stageId: StageId;
+      fighterId: FighterId;
+      level?: number;
+      extraAbility?: ExtraAbilityId | null;
+    }
+  | {
+      type: 'lobby:join';
+      roomCode: string;
+      fighterId: FighterId;
+      level?: number;
+      extraAbility?: ExtraAbilityId | null;
+    }
+  | {
+      type: 'lobby:quickmatch';
+      stageId: StageId;
+      fighterId: FighterId;
+      level?: number;
+      extraAbility?: ExtraAbilityId | null;
+    }
   | { type: 'lobby:leave' }
-  | { type: 'lobby:select'; fighterId: FighterId }
+  | {
+      type: 'lobby:select';
+      fighterId: FighterId;
+      level?: number;
+      extraAbility?: ExtraAbilityId | null;
+    }
   | { type: 'lobby:stage'; stageId: StageId }
   | { type: 'lobby:ready'; ready: boolean }
+  | { type: 'raid:start' }
   | { type: 'lobby:rematch' }
   | { type: 'match:input'; input: InputState }
-  | { type: 'match:ability'; slot: 'skill1' | 'skill2' | 'summon' | 'domain' | 'transform' }
+  | { type: 'match:ability'; slot: AbilitySlotKey }
   | { type: 'match:clashTap' }
   | { type: 'match:snapshot'; snapshot: NetMatchSnapshot }
   | {
@@ -122,13 +174,13 @@ export type ClientWsMessage =
   | { type: 'ping' };
 
 export type ServerWsMessage =
-  | { type: 'lobby:state'; room: OnlineRoomState; yourSlot: 0 | 1 }
+  | { type: 'lobby:state'; room: OnlineRoomState; yourSlot: 0 | 1 | 2 }
   | { type: 'lobby:left' }
   | { type: 'lobby:error'; message: string }
-  | { type: 'match:start'; room: OnlineRoomState; yourSlot: 0 | 1; matchId: string }
-  | { type: 'match:input'; fromSlot: 0 | 1; input: InputState }
-  | { type: 'match:ability'; fromSlot: 0 | 1; slot: 'skill1' | 'skill2' | 'summon' | 'domain' | 'transform' }
-  | { type: 'match:clashTap'; fromSlot: 0 | 1 }
+  | { type: 'match:start'; room: OnlineRoomState; yourSlot: 0 | 1 | 2; matchId: string }
+  | { type: 'match:input'; fromSlot: 0 | 1 | 2; input: InputState }
+  | { type: 'match:ability'; fromSlot: 0 | 1 | 2; slot: AbilitySlotKey }
+  | { type: 'match:clashTap'; fromSlot: 0 | 1 | 2 }
   | { type: 'match:snapshot'; snapshot: NetMatchSnapshot }
   | {
       type: 'match:end';
