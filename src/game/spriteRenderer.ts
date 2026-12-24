@@ -8,6 +8,7 @@ import {
   GROUND_Y,
   LOGICAL_HEIGHT,
   LOGICAL_WIDTH,
+  RaidMinion,
   RibbonNode,
   SummonRuntime,
 } from './types';
@@ -2541,8 +2542,43 @@ export function drawFighter(
       drawMahoragaFigure(ctx, rx, ry, facing, stateFrame, state, atkProg, 0.92, formLevel >= 1 ? '#facc15' : '#fde047');
     }
     ctx.restore();
+  } else if (fighter.visualVariant === 'crimson_igris') {
+    const isSwinging =
+      state === 'm1_1' ||
+      state === 'm1_2' ||
+      state === 'm1_3' ||
+      state === 'm1_4' ||
+      state === 'heavy' ||
+      state === 'airAttack' ||
+      state === 'skill1' ||
+      state === 'skill2';
+    const atkProg = isSwinging ? Math.min(1, stateFrame / 14) : 0;
+    const tNow = performance.now() * 0.06;
+    ctx.save();
+    ctx.translate(rx, ry);
+    ctx.scale(facing * 1.12, 1.12);
+    if (flashFrames > 0 && flashFrames % 2 === 0) ctx.globalAlpha = 0.65;
+    drawIgrisBossFigure(ctx, tNow, state, atkProg, false);
+    ctx.restore();
+  } else if (fighter.visualVariant === 'kurama_boss') {
+    const isSwinging =
+      state === 'm1_1' ||
+      state === 'm1_2' ||
+      state === 'm1_3' ||
+      state === 'm1_4' ||
+      state === 'heavy' ||
+      state === 'skill1' ||
+      state === 'skill2';
+    const atkProg = isSwinging ? Math.min(1, stateFrame / 14) : 0;
+    const tNow = performance.now() * 0.06;
+    ctx.save();
+    ctx.translate(rx, ry);
+    ctx.scale(facing * 1.15, 1.15);
+    if (flashFrames > 0 && flashFrames % 2 === 0) ctx.globalAlpha = 0.68;
+    drawKuramaBossFigure(ctx, tNow, atkProg);
+    ctx.restore();
   } else {
-    // Standard 15 anime legends sculpted sprite pipeline
+    // Standard 25 anime legends sculpted sprite pipeline
     for (const ghost of fighter.afterimages) {
       drawFighterPoseToBuffer(spriteCtx, config, ghost.state, ghost.stateFrame, ghost.formLevel);
       outlineCtx.globalCompositeOperation = 'source-over';
@@ -2613,6 +2649,84 @@ export function drawFighter(
       ctx.drawImage(spriteBuf, -ORIGIN_X, -ORIGIN_Y);
     } else {
       ctx.drawImage(outlineBuf, -ORIGIN_X, -ORIGIN_Y);
+    }
+
+    // Dark Naruto shadow silhouette overlay with glowing crimson eyes!
+    if (fighter.visualVariant === 'dark_shadow' && flashFrames === 0) {
+      outlineCtx.globalCompositeOperation = 'source-over';
+      outlineCtx.clearRect(0, 0, BUF_W, BUF_H);
+      outlineCtx.drawImage(spriteBuf, 0, 0);
+      outlineCtx.globalCompositeOperation = 'source-in';
+      outlineCtx.fillStyle = 'rgba(18, 8, 32, 0.82)';
+      outlineCtx.fillRect(0, 0, BUF_W, BUF_H);
+      outlineCtx.globalCompositeOperation = 'source-over';
+      ctx.drawImage(outlineBuf, -ORIGIN_X, -ORIGIN_Y);
+      // Glowing crimson shadow eyes & aura rim
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(3, -47, 3, 2);
+      ctx.fillRect(8, -47, 3, 2);
+      ctx.fillStyle = '#fef2f2';
+      ctx.fillRect(4, -47, 1, 1);
+      ctx.fillRect(9, -47, 1, 1);
+      ctx.strokeStyle = 'rgba(168, 85, 247, 0.55)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(0, -28, 22 + Math.sin(performance.now() * 0.01) * 2.5, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Kurama Link Mode (LV 15 Form): bright glowing golden-yellow chakra body + black seal markings!
+    if (fighter.isKlmActive && config.id === 'naruto' && flashFrames === 0) {
+      const pulse = 0.24 + Math.sin(performance.now() * 0.014) * 0.1;
+      outlineCtx.globalCompositeOperation = 'source-over';
+      outlineCtx.clearRect(0, 0, BUF_W, BUF_H);
+      outlineCtx.drawImage(spriteBuf, 0, 0);
+      outlineCtx.globalCompositeOperation = 'source-in';
+      outlineCtx.fillStyle = '#facc15';
+      outlineCtx.fillRect(0, 0, BUF_W, BUF_H);
+      outlineCtx.globalCompositeOperation = 'source-over';
+
+      // Outer radiant golden chakra shroud
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = pulse + 0.2;
+      ctx.drawImage(outlineBuf, -ORIGIN_X - 2, -ORIGIN_Y);
+      ctx.drawImage(outlineBuf, -ORIGIN_X + 2, -ORIGIN_Y);
+      ctx.drawImage(outlineBuf, -ORIGIN_X, -ORIGIN_Y - 2);
+      ctx.drawImage(outlineBuf, -ORIGIN_X, -ORIGIN_Y + 2);
+      ctx.restore();
+
+      // Golden-yellow energy wash directly across Naruto's silhouette
+      ctx.save();
+      ctx.globalAlpha = 0.78;
+      ctx.drawImage(outlineBuf, -ORIGIN_X, -ORIGIN_Y);
+      ctx.restore();
+
+      // Iconic Kurama Link Mode black seal markings & magatama collar!
+      ctx.save();
+      ctx.fillStyle = '#18181b';
+      // Collar ring & 6 black magatama dots
+      drawLinePixels(ctx, -9, -39, 9, -39, 1.8, '#09090b');
+      px(ctx, -7, -38, 2, 2, '#09090b');
+      px(ctx, -3, -36, 2, 2, '#09090b');
+      px(ctx, 2, -36, 2, 2, '#09090b');
+      px(ctx, 6, -38, 2, 2, '#09090b');
+      // Seal swirl stripes along torso & legs
+      drawLinePixels(ctx, -6, -34, -2, -23, 1.5, '#09090b');
+      drawLinePixels(ctx, 6, -34, 2, -23, 1.5, '#09090b');
+      px(ctx, -2, -28, 4, 2, '#09090b');
+      // Golden fox-ear chakra horns rising from hair!
+      drawSpikeLock(ctx, -6, -54, -12, -66, 3.2, '#fde047', '#ffffff', '#b45309');
+      drawSpikeLock(ctx, 5, -54, 11, -66, 3.2, '#fde047', '#ffffff', '#b45309');
+      // Flickering golden Kurama tail chakra wisps behind back
+      for (let ti = -1; ti <= 1; ti++) {
+        const sway = Math.sin(performance.now() * 0.01 + ti * 1.4) * 6;
+        drawSpikeLock(ctx, -8, -22, -28, -32 + ti * 12 + sway, 3.2, '#facc15', '#fef9c3', '#ca8a04');
+      }
+      // Intense glowing eyes
+      px(ctx, 3, -47, 3, 2, '#fffbeb');
+      px(ctx, 8, -47, 3, 2, '#fffbeb');
+      ctx.restore();
     }
     ctx.restore();
 
@@ -3294,71 +3408,13 @@ export function drawSummon(ctx: CanvasRenderingContext2D, s: SummonRuntime) {
       drawSpikeLock(ctx, 26 + ext, -26 + bob + ci * 3, 37 + ext, -28 + bob + ci * 6, 2.2, b, '#ffffff', '#7c2d12');
     }
   } else if (s.kind === 'igris') {
-    // Arise: Blood-Red Commander Igris — sculpted obsidian shadow knight with billowing crimson plume & broadsword!
-    const fy = -8 + bob;
-    drawFilledCirclePx(ctx, -2, -38 + fy, 28, 'rgba(124,58,237,0.26)');
-
-    // Billowing crimson helmet plume (layered dynamic strands!)
-    for (let i = 0; i < 5; i++) {
-      const sway = Math.sin(s.frame * 0.18 + i * 0.9) * 5;
-      drawSpikeLock(
-        ctx,
-        -4, -65 + fy,
-        -28 + sway - i * 4, -57 + fy + i * 6.5,
-        4.6 - i * 0.35,
-        '#dc2626', '#f87171', '#450a0a'
-      );
-    }
-
-    // Torn fluttering obsidian shadow cape
-    const capeSway = Math.sin(s.frame * 0.14) * 5;
-    drawQuadPx(ctx, -13, -50 + fy, 8, -50 + fy, -20 + capeSway, 2, -36 + capeSway, -4, '#020617');
-    drawQuadPx(ctx, -11, -48 + fy, 5, -48 + fy, -19 + capeSway, 0, -32 + capeSway, -4, '#1e1b4b');
-    drawLinePixels(ctx, -34 + capeSway, -3, -20 + capeSway, 1, 1.5, '#8b5cf6');
-
-    // Armored greaves & tapered knight boots
-    drawTaperedLimbPx(ctx, -6, -18 + fy, -9, -1, 4.4, 3.2, '#020617', '#020617');
-    drawTaperedLimbPx(ctx, 4, -18 + fy, 7, -1, 4.4, 3.2, '#0f172a', '#020617', '#6366f1');
-    drawShoePx(ctx, -9, 0, '#020617', '#1e1b4b', '#8b5cf6', false);
-    drawShoePx(ctx, 7, 0, '#0f172a', '#312e81', '#a855f7', false);
-
-    // Sculpted V-taper shadow knight cuirass & glowing violet runes
-    drawQuadPx(ctx, -14, -50 + fy, 14, -50 + fy, 9, -18 + fy, -9, -18 + fy, '#020617');
-    drawQuadPx(ctx, -11, -48 + fy, 11, -48 + fy, 7, -20 + fy, -7, -20 + fy, '#0f172a');
-    drawLinePixels(ctx, -9, -45 + fy, 9, -45 + fy, 2, '#8b5cf6');
-    drawLinePixels(ctx, 0, -45 + fy, 0, -24 + fy, 1.4, '#6d28d9');
-    px(ctx, -7, -33 + fy, 14, 2.2, '#a855f7');
-
-    // Ornate spiked pauldrons
-    drawSpikeLock(ctx, -11, -48 + fy, -22, -55 + fy, 5.2, '#0f172a', '#8b5cf6', '#020617');
-    drawSpikeLock(ctx, 11, -48 + fy, 22, -55 + fy, 5.2, '#0f172a', '#a855f7', '#020617');
-
-    // Sleek pointed horned knight helm + glowing violet T-visor!
-    drawQuadPx(ctx, -10, -66 + fy, 11, -66 + fy, 8, -48 + fy, -8, -48 + fy, '#020617');
-    drawQuadPx(ctx, -8, -64 + fy, 9, -64 + fy, 6, -50 + fy, -6, -50 + fy, '#0f172a');
-    drawSpikeLock(ctx, -1, -65 + fy, -5, -77 + fy, 3.8, '#020617', '#dc2626');
-    // Glowing violet eyes inside visor slit
-    px(ctx, -2, -57 + fy, 10, 3, '#c084fc');
-    px(ctx, 2, -56 + fy, 5, 1.5, '#ffffff');
-    drawLinePixels(ctx, 3, -57 + fy, 3, -51 + fy, 1.3, '#8b5cf6');
-
-    // Towering ornate crimson-violet greatsword!
-    const swing = s.attackAnim > 0 ? Math.sin(atkProg * Math.PI) * 1.45 : 0;
-    const ang = -0.82 + swing;
-    const sx = 9;
-    const sy = -36 + fy;
-    const ex = sx + Math.cos(ang) * 48;
-    const ey = sy + Math.sin(ang) * 48;
-    const nx = -Math.sin(ang);
-    const ny = Math.cos(ang);
-    drawLinePixels(ctx, sx + nx * 6, sy + ny * 6, sx - nx * 6, sy - ny * 6, 2.8, '#a855f7');
-    drawSpikeLock(ctx, sx, sy, ex, ey, 3.8, '#7c3aed', '#f5d0fe', '#020617');
-    drawLinePixels(ctx, sx + 4, sy - 2, ex, ey, 1.5, '#ffffff');
+    // Support both Shadow Igris (dark purple/black shadow monarch tint) and classic Igris!
+    drawIgrisBossFigure(ctx, s.frame, s.attackAnim > 0 ? 'heavy' : 'idle', s.attackAnim > 0 ? atkProg : 0, Boolean(s.shadowTint || s.isExtraSummon));
     if (s.attackAnim > 0) {
-      ctx.strokeStyle = '#c084fc';
+      ctx.strokeStyle = s.shadowTint || s.isExtraSummon ? '#a855f7' : '#ef4444';
       ctx.lineWidth = 4;
       ctx.beginPath();
-      ctx.arc(10, -36 + fy, 46, -1.1, 0.78);
+      ctx.arc(10, -36 + bob, 46, -1.1, 0.78);
       ctx.stroke();
     }
   } else if (s.kind === 'shrine_spirit') {
@@ -4355,4 +4411,215 @@ export function drawPixelPortrait(
   }
 
   ctx.restore();
+}
+
+function drawIgrisBossFigure(
+  ctx: CanvasRenderingContext2D,
+  frame: number,
+  state: FighterState,
+  atkProg: number,
+  isShadow: boolean
+) {
+  const bob = Math.sin(frame * 0.14) * 1.5;
+  const fy = -4 + bob;
+  const armorDark = isShadow ? '#020617' : '#3b0712';
+  const armorMain = isShadow ? '#110a24' : '#7f1d1d';
+  const armorHi = isShadow ? '#4c1d95' : '#dc2626';
+  const glow = isShadow ? '#c084fc' : '#fca5a5';
+  const accent = isShadow ? '#9333ea' : '#ef4444';
+  const plumeMain = isShadow ? '#6b21a8' : '#dc2626';
+  const plumeHi = isShadow ? '#d8b4fe' : '#fda4af';
+  const swordMain = isShadow ? '#6d28d9' : '#991b1b';
+
+  // Ambient aura pool
+  drawFilledCirclePx(ctx, -2, -38 + fy, 28, isShadow ? 'rgba(107,33,168,0.28)' : 'rgba(220,38,38,0.22)');
+
+  // Billowing helmet plume
+  for (let i = 0; i < 5; i++) {
+    const sway = Math.sin(frame * 0.2 + i * 0.9) * 5;
+    drawSpikeLock(
+      ctx,
+      -4, -65 + fy,
+      -28 + sway - i * 4, -57 + fy + i * 6.5,
+      4.6 - i * 0.35,
+      plumeMain, plumeHi, armorDark
+    );
+  }
+
+  // Torn fluttering cape
+  const capeSway = Math.sin(frame * 0.16) * 5;
+  drawQuadPx(ctx, -13, -50 + fy, 8, -50 + fy, -20 + capeSway, 2, -36 + capeSway, -4, armorDark);
+  drawQuadPx(ctx, -11, -48 + fy, 5, -48 + fy, -19 + capeSway, 0, -32 + capeSway, -4, armorMain);
+  drawLinePixels(ctx, -34 + capeSway, -3, -20 + capeSway, 1, 1.5, accent);
+
+  // Armored greaves & boots
+  drawTaperedLimbPx(ctx, -6, -18 + fy, -9, -1, 4.4, 3.2, armorDark, armorDark);
+  drawTaperedLimbPx(ctx, 4, -18 + fy, 7, -1, 4.4, 3.2, armorMain, armorDark, armorHi);
+  drawShoePx(ctx, -9, 0, armorDark, armorMain, accent, false);
+  drawShoePx(ctx, 7, 0, armorMain, armorHi, glow, false);
+
+  // Sculpted knight cuirass
+  drawQuadPx(ctx, -14, -50 + fy, 14, -50 + fy, 9, -18 + fy, -9, -18 + fy, armorDark);
+  drawQuadPx(ctx, -11, -48 + fy, 11, -48 + fy, 7, -20 + fy, -7, -20 + fy, armorMain);
+  drawLinePixels(ctx, -9, -45 + fy, 9, -45 + fy, 2, accent);
+  drawLinePixels(ctx, 0, -45 + fy, 0, -24 + fy, 1.4, glow);
+  px(ctx, -7, -33 + fy, 14, 2.2, accent);
+
+  // Spiked pauldrons
+  drawSpikeLock(ctx, -11, -48 + fy, -22, -55 + fy, 5.2, armorMain, accent, armorDark);
+  drawSpikeLock(ctx, 11, -48 + fy, 22, -55 + fy, 5.2, armorMain, glow, armorDark);
+
+  // Pointed horned helm + glowing T-visor
+  drawQuadPx(ctx, -10, -66 + fy, 11, -66 + fy, 8, -48 + fy, -8, -48 + fy, armorDark);
+  drawQuadPx(ctx, -8, -64 + fy, 9, -64 + fy, 6, -50 + fy, -6, -50 + fy, armorMain);
+  drawSpikeLock(ctx, -1, -65 + fy, -5, -77 + fy, 3.8, armorDark, plumeMain);
+  px(ctx, -2, -57 + fy, 10, 3, glow);
+  px(ctx, 2, -56 + fy, 5, 1.5, '#ffffff');
+  drawLinePixels(ctx, 3, -57 + fy, 3, -51 + fy, 1.3, accent);
+
+  // Towering greatsword
+  const swinging = state !== 'idle' && state !== 'walk' && state !== 'block' && atkProg > 0;
+  const swing = swinging ? Math.sin(atkProg * Math.PI) * 1.5 : 0;
+  const ang = -0.82 + swing;
+  const sx = 9;
+  const sy = -36 + fy;
+  const ex = sx + Math.cos(ang) * 50;
+  const ey = sy + Math.sin(ang) * 50;
+  const nx = -Math.sin(ang);
+  const ny = Math.cos(ang);
+  drawLinePixels(ctx, sx + nx * 6, sy + ny * 6, sx - nx * 6, sy - ny * 6, 2.8, accent);
+  drawSpikeLock(ctx, sx, sy, ex, ey, 3.9, swordMain, glow, armorDark);
+  drawLinePixels(ctx, sx + 4, sy - 2, ex, ey, 1.5, '#ffffff');
+
+  if (isShadow) {
+    // Rising purple/black monarch shadow wisps
+    for (let wi = 0; wi < 4; wi++) {
+      const wx = -14 + wi * 9 + Math.sin(frame * 0.17 + wi * 1.7) * 4;
+      const wy = -6 - ((frame * 1.6 + wi * 17) % 58);
+      px(ctx, wx, wy, 3, 5, wi % 2 === 0 ? '#581c87' : '#09090b');
+    }
+  }
+}
+
+function drawKuramaBossFigure(ctx: CanvasRenderingContext2D, frame: number, atkProg: number) {
+  const bob = Math.sin(frame * 0.12) * 2;
+  const c = '#f97316';
+  const b = '#fde047';
+
+  // Fiery bijuu chakra aura
+  drawFilledCirclePx(ctx, -4, -36 + bob, 42, 'rgba(239,68,68,0.22)');
+
+  // 9 waving fiery tails
+  for (let i = -4; i <= 4; i++) {
+    const sway1 = Math.sin(frame * 0.15 + i * 0.72) * 6;
+    const sway2 = Math.sin(frame * 0.2 + i * 0.85 + 1.1) * 8;
+    const mx = -28 - Math.abs(i) * 1.8;
+    const my = -34 + i * 5.2 + sway1 * 0.6;
+    const tx = -50 - Math.abs(i) * 2.8;
+    const ty = -46 + i * 7.8 + sway2;
+    drawTaperedLimbPx(ctx, -10, -24 + bob, mx, my, 5.0, 3.8, '#7c2d12', '#450a0a');
+    drawTaperedLimbPx(ctx, mx, my, tx, ty, 3.8, 1.5, '#7c2d12', '#450a0a');
+    drawTaperedLimbPx(ctx, -10, -24 + bob, mx, my, 3.3, 2.3, c, '#c2410c', b);
+    drawSpikeLock(ctx, mx, my, tx, ty, 2.9, c, b);
+  }
+
+  // Body & black seal bands
+  drawQuadPx(ctx, -23, -50 + bob, 23, -50 + bob, 19, -12 + bob, -19, -12 + bob, '#7c2d12');
+  drawQuadPx(ctx, -20, -48 + bob, 20, -48 + bob, 16, -14 + bob, -16, -14 + bob, c);
+  drawQuadPx(ctx, -10, -43 + bob, 16, -43 + bob, 12, -22 + bob, -8, -22 + bob, b);
+  drawLinePixels(ctx, -12, -41 + bob, 12, -41 + bob, 2.2, '#09090b');
+  drawLinePixels(ctx, -8, -32 + bob, 11, -32 + bob, 2.0, '#09090b');
+
+  // Pointed ears
+  drawSpikeLock(ctx, -6, -60 + bob, -13, -84 + bob, 5.4, c, b, '#7c2d12');
+  drawSpikeLock(ctx, 9, -60 + bob, 17, -84 + bob, 5.4, c, b, '#7c2d12');
+  drawSpikeLock(ctx, -5, -62 + bob, -10, -76 + bob, 2.6, '#450a0a', '#ea580c');
+  drawSpikeLock(ctx, 10, -62 + bob, 15, -76 + bob, 2.6, '#450a0a', '#ea580c');
+
+  // Fierce head, muzzle & fangs
+  drawQuadPx(ctx, -11, -64 + bob, 19, -64 + bob, 21, -42 + bob, -10, -42 + bob, '#7c2d12');
+  drawQuadPx(ctx, -9, -62 + bob, 17, -62 + bob, 18, -44 + bob, -8, -44 + bob, c);
+  drawQuadPx(ctx, 14, -55 + bob, 29, -51 + bob, 27, -42 + bob, 12, -42 + bob, c);
+  drawTriPx(ctx, 26, -52 + bob, 31, -49 + bob, 27, -47 + bob, '#09090b');
+  drawQuadPx(ctx, 13, -46 + bob, 28, -46 + bob, 24, -40 + bob, 12, -41 + bob, '#09090b');
+  drawTriPx(ctx, 19, -46 + bob, 22, -46 + bob, 20.5, -42 + bob, '#ffffff');
+  drawTriPx(ctx, 24, -46 + bob, 26.5, -46 + bob, 25, -42.5 + bob, '#ffffff');
+  drawQuadPx(ctx, 4, -56 + bob, 14, -55 + bob, 13, -51 + bob, 5, -52 + bob, '#09090b');
+  drawLinePixels(ctx, 6, -53.5 + bob, 12, -53.5 + bob, 2, '#ef4444');
+  px(ctx, 9, -54.5 + bob, 2, 2.2, '#ffffff');
+
+  // Lunging claw paw
+  const ext = atkProg > 0 ? Math.sin(atkProg * Math.PI) * 26 : 0;
+  drawTaperedLimbPx(ctx, 12, -30 + bob, 28 + ext, -26 + bob, 6.2, 4.4, '#7c2d12');
+  drawTaperedLimbPx(ctx, 12, -30 + bob, 28 + ext, -26 + bob, 4.4, 3.0, c, '#ea580c', b);
+  for (let ci = -1; ci <= 1; ci++) {
+    drawSpikeLock(ctx, 26 + ext, -26 + bob + ci * 3, 37 + ext, -28 + bob + ci * 6, 2.2, b, '#ffffff', '#7c2d12');
+  }
+}
+
+export function drawCastleKnight(
+  ctx: CanvasRenderingContext2D,
+  m: RaidMinion,
+  shadowColor: string
+) {
+  if (m.state === 'ko') return;
+  const rx = Math.round(m.x);
+  const ry = Math.round(m.y);
+  const bob = m.state === 'walk' ? Math.sin(m.stateFrame * 0.35) * 2 : Math.sin(m.stateFrame * 0.1) * 0.8;
+
+  // Shadow
+  ctx.fillStyle = shadowColor;
+  ctx.fillRect(rx - 14, GROUND_Y - 3, 28, 6);
+
+  ctx.save();
+  ctx.translate(rx, ry);
+  ctx.scale(m.facing, 1);
+  if (m.flashFrames > 0 && m.flashFrames % 2 === 0) ctx.globalAlpha = 0.6;
+
+  const steelDark = m.flashFrames > 0 ? '#ffffff' : '#1e293b';
+  const steel = m.flashFrames > 0 ? '#ffffff' : '#475569';
+  const steelHi = m.flashFrames > 0 ? '#ffffff' : '#94a3b8';
+
+  // Cape
+  drawQuadPx(ctx, -9, -36 + bob, 2, -36 + bob, -14, -4, -20, -6, '#334155');
+  // Legs
+  const stride = m.state === 'walk' ? Math.sin(m.stateFrame * 0.35) * 5 : 0;
+  drawTaperedLimbPx(ctx, -4, -16 + bob, -6 - stride, -1, 3.2, 2.5, steelDark, '#0f172a');
+  drawTaperedLimbPx(ctx, 4, -16 + bob, 6 + stride, -1, 3.2, 2.5, steel, steelDark);
+  // Torso plate
+  drawQuadPx(ctx, -10, -38 + bob, 10, -38 + bob, 8, -15 + bob, -8, -15 + bob, steelDark);
+  drawQuadPx(ctx, -8, -36 + bob, 8, -36 + bob, 6, -17 + bob, -6, -17 + bob, steel);
+  px(ctx, -3, -32 + bob, 6, 10, steelHi);
+  // Helmet + glowing blue visor slit
+  drawQuadPx(ctx, -7, -50 + bob, 7, -50 + bob, 6, -37 + bob, -6, -37 + bob, steelDark);
+  drawQuadPx(ctx, -5, -48 + bob, 5, -48 + bob, 4, -39 + bob, -4, -39 + bob, steel);
+  px(ctx, -1, -44 + bob, 7, 2.5, '#38bdf8');
+  px(ctx, 2, -43.5 + bob, 3, 1.5, '#e0f2fe');
+  // Simple steel sword
+  const ang =
+    m.state === 'windup'
+      ? -1.4
+      : m.state === 'swing'
+        ? 0.35
+        : -0.55;
+  const sx = 6;
+  const sy = -27 + bob;
+  const ex = sx + Math.cos(ang) * 28;
+  const ey = sy + Math.sin(ang) * 28;
+  drawSpikeLock(ctx, sx, sy, ex, ey, 2.8, steelHi, '#ffffff', steelDark);
+  if (m.state === 'swing') {
+    ctx.strokeStyle = '#bae6fd';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(sx, sy, 28, -1.2, 0.5);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Mini HP bar above knight
+  const pct = Math.max(0, Math.min(1, m.hp / Math.max(1, m.maxHp)));
+  ctx.fillStyle = 'rgba(2, 6, 23, 0.8)';
+  ctx.fillRect(rx - 15, ry - 59, 30, 4);
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillRect(rx - 14, ry - 58, Math.round(28 * pct), 2);
 }

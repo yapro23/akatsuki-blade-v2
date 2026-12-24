@@ -12,6 +12,7 @@ import {
   Particle,
   Projectile,
   RaidId,
+  RaidMinion,
   RoundPhase,
   StageId,
   SummonRuntime,
@@ -71,6 +72,15 @@ export interface NetFighterSnapshot {
   wins: number;
   comboCount: number;
   comboDamage: number;
+  cdSkill1?: number;
+  cdSkill2?: number;
+  cdSummon?: number;
+  cdDomain?: number;
+  cdExtra?: number;
+  level?: number;
+  extraAbility?: ExtraAbilityId | null;
+  isKlmActive?: boolean;
+  visualVariant?: 'normal' | 'dark_shadow' | 'crimson_igris' | 'kurama_boss';
   isPlayingMahoraga?: boolean;
   name?: string;
 }
@@ -88,6 +98,7 @@ export interface NetMatchSnapshot {
   screenFlashColor: string;
   fighters: [NetFighterSnapshot, NetFighterSnapshot];
   raidAllies?: NetFighterSnapshot[];
+  raidMinions?: RaidMinion[];
   projectiles: Projectile[];
   summons: SummonRuntime[];
   clones?: CloneActor[];

@@ -36,6 +36,7 @@ import {
   AIDifficulty,
   createEmptyInput,
   DEFAULT_TRAINING_CONFIG,
+  EXTRA_ABILITIES,
   ExtraAbilityId,
   FighterConfig,
   FighterId,
@@ -47,6 +48,8 @@ import {
   MAX_FIGHTER_LEVEL,
   PackTierConfig,
   PersistentStats,
+  RaidId,
+  RAIDS,
   RARITY_META,
   Rarity,
   ScreenState,
@@ -97,6 +100,7 @@ interface ActiveOnlineMatch {
   roomCode: string;
   matchId: string;
   kind: 'duel' | 'raid';
+  raidId?: RaidId;
   yourSlot: 0 | 1 | 2;
   p1Uid: string;
   p2Uid: string;
@@ -353,6 +357,7 @@ export default function App() {
   const [matchHistory, setMatchHistory] = useState<MatchRecordDoc[]>([]);
   const [onlineMatch, setOnlineMatch] = useState<ActiveOnlineMatch | null>(null);
   const [onlineFighter, setOnlineFighter] = useState<FighterId>('goku');
+  const [soloRaidId, setSoloRaidId] = useState<RaidId>('taming_mahoraga');
   const [onlineRematchSent, setOnlineRematchSent] = useState(false);
   const [showOnlineLeaveMenu, setShowOnlineLeaveMenu] = useState(false);
   const [onlineNotice, setOnlineNotice] = useState<string | null>(null);
@@ -744,19 +749,34 @@ export default function App() {
                 .filter((x): x is NonNullable<typeof x> => x !== null)
             : [];
 
+          const raidId: RaidId = msg.room.raidId ?? 'taming_mahoraga';
+          const raidBossFighter: FighterId =
+            raidId === 'arising_igris'
+              ? 'jinwoo'
+              : raidId === 'taming_kurama'
+                ? 'naruto'
+                : 'megumi';
+          const raidBossName =
+            raidId === 'arising_igris'
+              ? 'COMMANDER IGRIS'
+              : raidId === 'taming_kurama'
+                ? 'KURAMA BOSS'
+                : 'MAHORAGA BOSS';
+
           const nextNet: ActiveOnlineMatch = {
             roomCode: msg.room.roomCode,
             matchId: msg.matchId,
             kind: isRaid ? 'raid' : 'duel',
+            raidId: isRaid ? raidId : undefined,
             yourSlot: msg.yourSlot,
             p1Uid: p1Slot.uid,
             p2Uid: isRaid ? 'raid_boss' : p2Slot!.uid,
             p1Name: p1Slot.displayName,
-            p2Name: isRaid ? 'MAHORAGA BOSS' : p2Slot!.displayName,
+            p2Name: isRaid ? raidBossName : p2Slot!.displayName,
             p1FriendCode: p1Slot.friendCode,
             p2FriendCode: isRaid ? '' : p2Slot!.friendCode,
             p1Fighter: p1Slot.fighterId,
-            p2Fighter: isRaid ? 'megumi' : p2Slot!.fighterId,
+            p2Fighter: isRaid ? raidBossFighter : p2Slot!.fighterId,
             p1Level: p1Slot.level ?? 1,
             p2Level: isRaid ? 6 : (p2Slot!.level ?? 1),
             p1Extra: p1Slot.extraAbility ?? null,
@@ -823,8 +843,11 @@ export default function App() {
               net.kind === 'raid'
                 ? (net.raidAllies.find((a) => a.slot === net.yourSlot)?.fighterId ?? onlineFighter)
                 : net.p2Fighter;
+            const raidId: RaidId = msg.stats.raidId ?? net.raidId ?? 'taming_mahoraga';
+            const raidCfg = RAIDS[raidId];
             const raidCleared = net.kind === 'raid' && Boolean(msg.stats.raidCleared);
-            const unlockedSukunaExtra = raidCleared && myFighterId === 'sukuna';
+            const unlockedReward: ExtraAbilityId | null =
+              raidCleared && myFighterId === raidCfg.requiredFighter ? raidCfg.rewardId : null;
             const myCoins =
               net.kind === 'raid'
                 ? raidCleared
@@ -836,24 +859,37 @@ export default function App() {
                     ? FIXED_PAYOUTS.online.win
                     : FIXED_PAYOUTS.online.loss;
             setStats((prev) => {
-              const prevExtras = prev.extraUnlocked.sukuna ?? [];
-              const nextExtras =
-                unlockedSukunaExtra && !prevExtras.includes('summon_mahoraga')
-                  ? { ...prev.extraUnlocked, sukuna: [...prevExtras, 'summon_mahoraga' as ExtraAbilityId] }
-                  : prev.extraUnlocked;
+              let nextExtraUnlocked = prev.extraUnlocked;
+              if (unlockedReward) {
+                const targetFighter = raidCfg.requiredFighter;
+                const prevExtras = prev.extraUnlocked[targetFighter] ?? [];
+                if (!prevExtras.includes(unlockedReward)) {
+                  nextExtraUnlocked = {
+                    ...prev.extraUnlocked,
+                    [targetFighter]: [...prevExtras, unlockedReward],
+                  };
+                }
+              }
               const next: PersistentStats = {
                 ...prev,
                 coins: prev.coins + myCoins,
                 totalWins: prev.totalWins + (msg.winnerSlot === (net.kind === 'raid' ? 0 : 1) ? 1 : 0),
                 matchesPlayed: prev.matchesPlayed + 1,
-                extraUnlocked: nextExtras,
+                extraUnlocked: nextExtraUnlocked,
               };
               saveStats(next);
               return next;
             });
             setMatchResult({
               winner: msg.winnerSlot,
-              stats: { ...msg.stats, coinsEarned: myCoins, usedSukuna: myFighterId === 'sukuna' },
+              stats: {
+                ...msg.stats,
+                coinsEarned: myCoins,
+                raidId,
+                usedFighterId: myFighterId,
+                usedSukuna: myFighterId === 'sukuna',
+                unlockedReward,
+              },
             });
             setScreen('MATCH_END');
             if (net.kind === 'duel') {
@@ -997,17 +1033,26 @@ export default function App() {
           setScreen('MATCH_END');
 
           const isRaidClear = Boolean(mStats.isRaid && mStats.raidCleared);
-          const usedSukuna = Boolean(mStats.isRaid && mStats.usedSukuna);
-          const unlockedExtraNow = isRaidClear && usedSukuna;
+          const raidId: RaidId = mStats.raidId ?? activeNet?.raidId ?? soloRaidId;
+          const raidCfg = RAIDS[raidId];
+          const usedFighterId: FighterId = mStats.usedFighterId ?? (activeNet ? activeNet.p1Fighter : p1Id);
+          const unlockedRewardNow: ExtraAbilityId | null =
+            isRaidClear && usedFighterId === raidCfg.requiredFighter ? raidCfg.rewardId : null;
 
           setStats((prev) => {
             const won = winner === 0;
             const newStreak = mode === '1P' ? (won ? prev.winStreak + 1 : 0) : prev.winStreak;
-            const prevExtras = prev.extraUnlocked.sukuna ?? [];
-            const nextExtras =
-              unlockedExtraNow && !prevExtras.includes('summon_mahoraga')
-                ? { ...prev.extraUnlocked, sukuna: [...prevExtras, 'summon_mahoraga' as ExtraAbilityId] }
-                : prev.extraUnlocked;
+            let nextExtraUnlocked = prev.extraUnlocked;
+            if (unlockedRewardNow) {
+              const targetFighter = raidCfg.requiredFighter;
+              const prevExtras = prev.extraUnlocked[targetFighter] ?? [];
+              if (!prevExtras.includes(unlockedRewardNow)) {
+                nextExtraUnlocked = {
+                  ...prev.extraUnlocked,
+                  [targetFighter]: [...prevExtras, unlockedRewardNow],
+                };
+              }
+            }
             const next: PersistentStats = {
               ...prev,
               totalWins: prev.totalWins + (won ? 1 : 0),
@@ -1016,7 +1061,7 @@ export default function App() {
               bestCombo: Math.max(prev.bestCombo, mStats.p1MaxCombo, mode === '2P' ? mStats.p2MaxCombo : 0),
               matchesPlayed: prev.matchesPlayed + 1,
               coins: prev.coins + mStats.coinsEarned,
-              extraUnlocked: nextExtras,
+              extraUnlocked: nextExtraUnlocked,
             };
             saveStats(next);
             return next;
@@ -1043,9 +1088,10 @@ export default function App() {
             wsClient.send({ type: 'match:snapshot', snapshot });
           }
         );
+        engine.setGuestViewSlot(net.yourSlot);
         if (net.kind === 'raid') {
           engine.startRaid(
-            'taming_mahoraga',
+            net.raidId ?? 'taming_mahoraga',
             net.stageId,
             net.p1Fighter,
             net.p1Level,
@@ -1068,10 +1114,11 @@ export default function App() {
         }
       } else {
         engine.setNetworkMode('local');
+        engine.setGuestViewSlot(0);
         if (mode === 'RAID') {
           const lv = stats.fighterLevels[p1Id] ?? 1;
           const ex = stats.equippedExtra[p1Id] ?? null;
-          engine.startRaid('taming_mahoraga', stageId, p1Id, lv, ex, []);
+          engine.startRaid(soloRaidId, stageId, p1Id, lv, ex, []);
         } else {
           engine.startMatch(p1Id, p2Id, stageId, mode, difficulty, {
             p1Level: stats.fighterLevels[p1Id] ?? 1,
@@ -1086,7 +1133,7 @@ export default function App() {
       }
       engineRef.current = engine;
     }
-  }, [screen, p1Id, p2Id, stageId, mode, difficulty, trainingConfig, stats.fighterLevels, stats.equippedExtra, persistOnlineMatchRecord]);
+  }, [screen, p1Id, p2Id, stageId, mode, difficulty, soloRaidId, trainingConfig, stats.fighterLevels, stats.equippedExtra, persistOnlineMatchRecord]);
 
   const destroyEngine = () => {
     engineRef.current?.stop();
@@ -1215,6 +1262,15 @@ export default function App() {
 
   const handleEquipExtra = (fighterId: FighterId, extraId: ExtraAbilityId | null) => {
     sound.unlock();
+    if (extraId !== null) {
+      const cfg = EXTRA_ABILITIES[extraId];
+      const lv = Math.max(1, stats.fighterLevels[fighterId] ?? 1);
+      if (cfg?.requiredLevel && lv < cfg.requiredLevel) {
+        sound.menuSelect();
+        setOnlineNotice(`${cfg.name} requires ${getFighterConfig(fighterId).name} to be LV ${cfg.requiredLevel} (currently LV ${lv}).`);
+        return;
+      }
+    }
     sound.menuSelect();
     setStats((prev) => {
       const next: PersistentStats = {
@@ -1241,7 +1297,7 @@ export default function App() {
     setShowOnline(true);
   };
 
-  const handleStartSoloRaid = () => {
+  const handleStartSoloRaid = (raidId: RaidId = 'taming_mahoraga') => {
     sound.unlock();
     sound.menuConfirm();
     destroyEngine();
@@ -1253,11 +1309,19 @@ export default function App() {
       : stats.unlocked.includes(p1Id)
         ? p1Id
         : (stats.unlocked[0] ?? 'goku');
+    const bossFighter: FighterId =
+      raidId === 'arising_igris'
+        ? 'jinwoo'
+        : raidId === 'taming_kurama'
+          ? 'naruto'
+          : 'megumi';
+    const raidCfg = RAIDS[raidId];
+    setSoloRaidId(raidId);
     setP1Id(chosen);
-    setP2Id('megumi');
-    setStageId('crater');
+    setP2Id(bossFighter);
+    setStageId(raidCfg.stageId);
     setMode('RAID');
-    setHud(buildInitialHud(chosen, 'megumi'));
+    setHud(buildInitialHud(chosen, bossFighter));
     setScreen('PLAYING');
   };
 
@@ -1438,14 +1502,15 @@ export default function App() {
     });
   };
 
-  const handleCreateRaid = () => {
+  const handleCreateRaid = (raidId: RaidId = 'taming_mahoraga') => {
     sound.menuConfirm();
     setLobbyError(null);
     const chosen = stats.unlocked.includes(onlineFighter) ? onlineFighter : (stats.unlocked[0] ?? 'goku');
+    const raidCfg = RAIDS[raidId];
     wsClient.send({
       type: 'lobby:createRaid',
-      raidId: 'taming_mahoraga',
-      stageId: 'crater',
+      raidId,
+      stageId: raidCfg.stageId,
       fighterId: chosen,
       level: stats.fighterLevels[chosen] ?? 1,
       extraAbility: stats.equippedExtra[chosen] ?? null,
@@ -2523,13 +2588,23 @@ export default function App() {
                     <Coins className="w-4 h-4" />
                     <span>+{matchResult.stats.coinsEarned} Coins (Total {stats.coins})</span>
                   </div>
-                  {matchResult.stats.isRaid && matchResult.stats.raidCleared && (
-                    <div className="mt-2 px-3 py-1.5 border border-amber-400/60 bg-amber-500/15 text-xs font-bold text-amber-200">
-                      {matchResult.stats.usedSukuna
-                        ? 'UNLOCKED FOR SUKUNA: Summon Mahoraga (Characters → Key 5)!'
-                        : 'Clear this raid using SUKUNA to unlock Summon Mahoraga (Key 5).'}
-                    </div>
-                  )}
+                  {matchResult.stats.isRaid && matchResult.stats.raidCleared && (() => {
+                    const rId: RaidId = matchResult.stats.raidId ?? 'taming_mahoraga';
+                    const rCfg = RAIDS[rId];
+                    const reqName = getFighterConfig(rCfg.requiredFighter).name.toUpperCase();
+                    const unlockedId = matchResult.stats.unlockedReward ?? null;
+                    const unlockedName = unlockedId ? EXTRA_ABILITIES[unlockedId].name : null;
+                    const isForm = unlockedId ? EXTRA_ABILITIES[unlockedId].kind === 'form' : false;
+                    return (
+                      <div className="mt-2 px-3 py-1.5 border border-amber-400/60 bg-amber-500/15 text-xs font-bold text-amber-200">
+                        {unlockedName
+                          ? isForm
+                            ? `UNLOCKED FOR ${reqName}: ${unlockedName} (Equip in Characters at LV ${EXTRA_ABILITIES[unlockedId!].requiredLevel ?? 15})!`
+                            : `UNLOCKED FOR ${reqName}: ${unlockedName} (Characters → Key 5)!`
+                          : `Clear "${rCfg.title}" using ${reqName} to unlock ${rCfg.rewardLabel}.`}
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 <div className="grid grid-cols-2 gap-3 border-y border-white/10 py-4 mb-5 text-sm">

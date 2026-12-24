@@ -4,9 +4,9 @@ export type RoundPhase = 'INTRO' | 'FIGHT' | 'CUTIN' | 'DOMAIN_CLASH' | 'ROUND_E
 
 export type GameMode = '1P' | '2P' | 'TRAINING' | 'RAID';
 
-export type RaidId = 'taming_mahoraga';
+export type RaidId = 'taming_mahoraga' | 'arising_igris' | 'taming_kurama';
 
-export type ExtraAbilityId = 'summon_mahoraga';
+export type ExtraAbilityId = 'summon_mahoraga' | 'summon_igris' | 'kurama_link_mode';
 
 export interface ExtraAbilityConfig {
   id: ExtraAbilityId;
@@ -14,11 +14,31 @@ export interface ExtraAbilityConfig {
   shortLabel: string;
   description: string;
   sourceLabel: string;
+  raidId: RaidId;
+  kind: 'ability' | 'form';
+  requiredLevel?: number;
   allowedFighters: FighterId[];
   cooldownFrames: number;
   durationFrames: number;
   color: string;
   brightColor: string;
+}
+
+export interface RaidConfig {
+  id: RaidId;
+  title: string;
+  subtitle: string;
+  stageId: StageId;
+  phase1Title: string;
+  phase2Title: string;
+  description: string;
+  requiredFighter: FighterId;
+  rewardId: ExtraAbilityId;
+  rewardLabel: string;
+  rewardBadge: string;
+  accent: string;
+  border: string;
+  bgGradient: string;
 }
 
 export const EXTRA_ABILITIES: Record<ExtraAbilityId, ExtraAbilityConfig> = {
@@ -29,11 +49,98 @@ export const EXTRA_ABILITIES: Record<ExtraAbilityId, ExtraAbilityConfig> = {
     description:
       'Calls forth the Eight-Handled Sword Divergent Sila Divine General. Actively uses Wheel Adaptation (heals & grants armor while breaking domain stun), Dharma Slash waves, Judgment Slams, and sword combos.',
     sourceLabel: 'Clear "Taming Mahoraga" Raid as Sukuna',
+    raidId: 'taming_mahoraga',
+    kind: 'ability',
     allowedFighters: ['sukuna'],
     cooldownFrames: 540,
     durationFrames: 480,
     color: '#f8fafc',
     brightColor: '#fde047',
+  },
+  summon_igris: {
+    id: 'summon_igris',
+    name: 'Summon Igris',
+    shortLabel: 'Shadow Igris',
+    description:
+      'Arises Shadow Igris in dark purple/black shadow armor to fight beside you with Shadow Dash Slashes, Monarch Combo Cleaves, Shadow Crescent Waves, and Rising Uppercuts.',
+    sourceLabel: 'Clear "Arising Igris" Raid as Sung Jin-Woo',
+    raidId: 'arising_igris',
+    kind: 'ability',
+    allowedFighters: ['jinwoo'],
+    cooldownFrames: 520,
+    durationFrames: 480,
+    color: '#4c1d95',
+    brightColor: '#c084fc',
+  },
+  kurama_link_mode: {
+    id: 'kurama_link_mode',
+    name: 'Kurama Link Mode',
+    shortLabel: 'KLM Form',
+    description:
+      'Golden-yellow chakra form with black seal markings (+30% speed, +35% basic attack damage). Replaces your moveset with Chakra Claw Rush, Mini Tailed Beast Bomb, Planetary Rasengan, and Kurama Avatar Roar.',
+    sourceLabel: 'Clear "Taming Kurama" Raid as Naruto (Equip at LV 15)',
+    raidId: 'taming_kurama',
+    kind: 'form',
+    requiredLevel: 15,
+    allowedFighters: ['naruto'],
+    cooldownFrames: 0,
+    durationFrames: 0,
+    color: '#facc15',
+    brightColor: '#fef08a',
+  },
+};
+
+export const RAIDS: Record<RaidId, RaidConfig> = {
+  taming_mahoraga: {
+    id: 'taming_mahoraga',
+    title: 'Taming Mahoraga',
+    subtitle: 'Phase 1: Megumi · Phase 2: Divine General Mahoraga',
+    stageId: 'crater',
+    phase1Title: 'Megumi',
+    phase2Title: 'Mahoraga',
+    description:
+      'Team up solo or with up to 2 friends! Defeat Megumi to trigger Phase 2 against the towering Eight-Handled Sword Divine General Mahoraga.',
+    requiredFighter: 'sukuna',
+    rewardId: 'summon_mahoraga',
+    rewardLabel: 'Summon Mahoraga (Key 5)',
+    rewardBadge: 'SUKUNA ONLY',
+    accent: '#fbbf24',
+    border: 'border-amber-400/75',
+    bgGradient: 'from-[#231208] via-[#1b0f22] to-[#0f172a]',
+  },
+  arising_igris: {
+    id: 'arising_igris',
+    title: 'Arising Igris',
+    subtitle: 'Phase 1: 3x Castle Knights · Phase 2: Blood-Red Commander Igris',
+    stageId: 'mirror',
+    phase1Title: 'Castle Knights',
+    phase2Title: 'Commander Igris',
+    description:
+      'Cut down the Castle Knights guarding the throne hall, then face Blood-Red Commander Igris with blazing dash slashes and greatsword combos.',
+    requiredFighter: 'jinwoo',
+    rewardId: 'summon_igris',
+    rewardLabel: 'Summon Igris (Key 5)',
+    rewardBadge: 'JIN-WOO ONLY',
+    accent: '#f43f5e',
+    border: 'border-rose-500/75',
+    bgGradient: 'from-[#250a15] via-[#150c24] to-[#0b1120]',
+  },
+  taming_kurama: {
+    id: 'taming_kurama',
+    title: 'Taming Kurama',
+    subtitle: 'Phase 1: Dark Naruto · Phase 2: Kurama (The Nine-Tails)',
+    stageId: 'bamboo',
+    phase1Title: 'Dark Naruto',
+    phase2Title: 'Kurama',
+    description:
+      'Overcome your inner shadow, Dark Naruto, then subdue the towering Nine-Tails fox Kurama unleashing claw swipes and explosive Tailed Beast Bombs.',
+    requiredFighter: 'naruto',
+    rewardId: 'kurama_link_mode',
+    rewardLabel: 'Kurama Link Mode (LV 15 Form)',
+    rewardBadge: 'NARUTO ONLY',
+    accent: '#fb923c',
+    border: 'border-orange-400/75',
+    bgGradient: 'from-[#261106] via-[#1e0c18] to-[#0f172a]',
   },
 };
 
@@ -581,6 +688,8 @@ export interface FighterRuntime {
   cdExtra: number;
   extraAbility: ExtraAbilityId | null;
   level: number;
+  isKlmActive?: boolean;
+  visualVariant?: 'normal' | 'dark_shadow' | 'crimson_igris' | 'kurama_boss';
   comboCount: number;
   comboDamage: number;
   comboTimer: number;
@@ -609,6 +718,20 @@ export interface FighterRuntime {
   prevExtra: boolean;
 }
 
+export interface RaidMinion {
+  id: number;
+  x: number;
+  y: number;
+  vx: number;
+  facing: 1 | -1;
+  hp: number;
+  maxHp: number;
+  state: 'idle' | 'walk' | 'windup' | 'swing' | 'hitstun' | 'ko';
+  stateFrame: number;
+  flashFrames: number;
+  attackCd: number;
+}
+
 export interface SummonRuntime {
   id: number;
   owner: 0 | 1;
@@ -627,6 +750,7 @@ export interface SummonRuntime {
   attackAnim: number;
   frame: number;
   isExtraSummon?: boolean;
+  shadowTint?: boolean;
   specialCooldown?: number;
   specialStep?: number;
 }
@@ -707,7 +831,12 @@ export interface Projectile {
     | 'flameRing'
     | 'flameDragon'
     | 'cruelSun'
-    | 'rhittaCleave';
+    | 'rhittaCleave'
+    | 'chakraClawRush'
+    | 'miniBijuuBomb'
+    | 'planetaryRasengan'
+    | 'kuramaRoar'
+    | 'igrisCrimsonSlash';
   x: number;
   y: number;
   originX: number;
@@ -1060,6 +1189,7 @@ export interface HudSnapshot {
     formLockedLevel?: number | null;
     isMahoragaSwapReady?: boolean;
     isPlayingMahoraga?: boolean;
+    isKlmActive?: boolean;
     abilities: AbilityHudState[];
     extra?: AbilityHudState | null;
   };
@@ -1079,6 +1209,7 @@ export interface HudSnapshot {
     comboDamage: number;
     guardPct: number;
     level?: number;
+    visualVariant?: 'normal' | 'dark_shadow' | 'crimson_igris' | 'kurama_boss';
     statusBadges: Array<{ label: string; color: string; bg: string }>;
     accent: string;
   };
@@ -1120,6 +1251,8 @@ export interface HudSnapshot {
     raidId?: RaidId;
     raidCleared?: boolean;
     usedSukuna?: boolean;
+    usedFighterId?: FighterId;
+    unlockedReward?: ExtraAbilityId | null;
   } | null;
 }
 

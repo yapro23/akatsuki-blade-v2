@@ -110,6 +110,11 @@ export function BattleHud({
                       LV{hud.p1.level}
                     </span>
                   )}
+                  {hud.p1.isKlmActive && (
+                    <span className="font-pixel text-[8px] px-1 py-0.5 bg-yellow-400/25 border border-yellow-300 text-yellow-100 leading-none shadow-[0_0_8px_rgba(250,204,21,0.55)]">
+                      KLM
+                    </span>
+                  )}
                   <span
                     className={`hidden sm:inline font-pixel text-[9px] truncate text-stroke-sm ${
                       hud.p1.formLevel === 2
@@ -817,30 +822,39 @@ export function BattleHud({
               );
             })}
 
-            {/* [5] Extra Ability Slot (unlocked via Raids & equipped in Characters) */}
+            {/* [5] Extra Ability / Unlocked Form Slot */}
             {hud.p1.extra && (() => {
               const ex = hud.p1.extra;
-              const cdPct = ex.maxCd > 0 ? Math.max(0, Math.min(100, (ex.cd / ex.maxCd) * 100)) : 0;
+              const isForm = ex.roleLabel === 'FORM';
+              const cdPct = !isForm && ex.maxCd > 0 ? Math.max(0, Math.min(100, (ex.cd / ex.maxCd) * 100)) : 0;
               const cdSec = Math.ceil(ex.cd / 60);
               return (
                 <button
-                  onClick={() => onTriggerAbility('extra')}
-                  title={`${ex.name} [5 / U]`}
-                  className={`relative w-32 h-15 px-2.5 py-1.5 flex flex-col justify-between text-left border-2 overflow-hidden transition-transform cursor-pointer ${
-                    ex.ready ? 'hover:-translate-y-0.5' : 'opacity-80'
+                  onClick={() => {
+                    if (!isForm) onTriggerAbility('extra');
+                  }}
+                  title={isForm ? `${ex.name} (Form Active)` : `${ex.name} [5 / U]`}
+                  className={`relative w-32 h-15 px-2.5 py-1.5 flex flex-col justify-between text-left border-2 overflow-hidden transition-transform ${
+                    isForm
+                      ? 'cursor-default'
+                      : ex.ready
+                        ? 'hover:-translate-y-0.5 cursor-pointer'
+                        : 'opacity-80 cursor-pointer'
                   }`}
                   style={{
-                    background: 'linear-gradient(160deg, #3b1f06 0%, #160c1f 75%)',
-                    borderColor: ex.active ? '#ffffff' : ex.ready ? '#fde047' : 'rgba(253,224,71,0.35)',
+                    background: isForm
+                      ? 'linear-gradient(160deg, #4f3204 0%, #1c1205 75%)'
+                      : 'linear-gradient(160deg, #3b1f06 0%, #160c1f 75%)',
+                    borderColor: ex.active ? '#fde047' : ex.ready ? '#fde047' : 'rgba(253,224,71,0.35)',
                     boxShadow: ex.active
-                      ? '0 0 20px rgba(253,224,71,0.8)'
+                      ? '0 0 20px rgba(250,204,21,0.75)'
                       : ex.ready
                         ? '0 0 14px rgba(251,191,36,0.45)'
                         : undefined,
                   }}
                 >
                   <div className="pointer-events-none absolute inset-x-0 top-0 h-0.5 bg-amber-300" />
-                  {!ex.ready && (
+                  {!isForm && !ex.ready && (
                     <div
                       className="absolute inset-x-0 bottom-0 bg-black/75 pointer-events-none"
                       style={{ height: `${cdPct}%` }}
@@ -848,17 +862,17 @@ export function BattleHud({
                   )}
                   <div className="relative z-10 flex items-center justify-between w-full">
                     <span className="font-pixel text-[10px] leading-none px-1 py-0.5 bg-black/70 border border-amber-300/60 text-amber-200">
-                      5
+                      {isForm ? '★' : '5'}
                     </span>
                     <span className="font-pixel text-[8px] tracking-wider uppercase text-amber-300">
-                      {ex.active ? 'ACTIVE' : 'EXTRA'}
+                      {ex.active ? 'ACTIVE' : isForm ? 'LV 15' : 'EXTRA'}
                     </span>
                   </div>
                   <div className="relative z-10 flex items-baseline justify-between gap-1">
                     <span className="font-display text-base font-bold leading-none text-white truncate">
                       {ex.shortLabel}
                     </span>
-                    {!ex.ready && (
+                    {!isForm && !ex.ready && (
                       <span className="font-mono-num font-pixel text-[10px] text-amber-200 shrink-0">
                         {cdSec}s
                       </span>
@@ -975,18 +989,24 @@ export function BattleHud({
                 </button>
               );
             })}
-            {hud.p1.extra && (
-              <button
-                onClick={() => onTriggerAbility('extra')}
-                className="flex-1 max-w-[70px] py-1.5 px-1 border bg-[#2d1a07]/95 text-center"
-                style={{ borderColor: hud.p1.extra.ready ? '#fde047' : 'rgba(253,224,71,0.25)' }}
-              >
-                <div className="font-pixel text-[8px] text-amber-200 truncate">{hud.p1.extra.shortLabel}</div>
-                <div className="font-mono-num font-pixel text-[8px] text-amber-100 mt-0.5">
-                  {hud.p1.extra.ready ? '5' : `${Math.ceil(hud.p1.extra.cd / 60)}s`}
-                </div>
-              </button>
-            )}
+            {hud.p1.extra && (() => {
+              const ex = hud.p1.extra;
+              const isForm = ex.roleLabel === 'FORM';
+              return (
+                <button
+                  onClick={() => {
+                    if (!isForm) onTriggerAbility('extra');
+                  }}
+                  className="flex-1 max-w-[70px] py-1.5 px-1 border bg-[#2d1a07]/95 text-center"
+                  style={{ borderColor: ex.active || ex.ready ? '#fde047' : 'rgba(253,224,71,0.25)' }}
+                >
+                  <div className="font-pixel text-[8px] text-amber-200 truncate">{ex.shortLabel}</div>
+                  <div className="font-mono-num font-pixel text-[8px] text-amber-100 mt-0.5">
+                    {isForm ? (ex.active ? 'ON' : 'LV15') : ex.ready ? '5' : `${Math.ceil(ex.cd / 60)}s`}
+                  </div>
+                </button>
+              );
+            })()}
             <button
               onClick={() => onTriggerAbility('transform')}
               className="flex-1 max-w-[70px] py-1.5 px-1 border bg-[#1c1026]/90 text-center"

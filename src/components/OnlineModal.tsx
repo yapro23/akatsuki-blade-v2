@@ -17,7 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { FIGHTERS, getFighterConfig } from '../game/fighters';
-import { FighterId, StageId, STAGES } from '../game/types';
+import { FighterId, RaidId, RAIDS, StageId, STAGES } from '../game/types';
 import { OnlineRoomState } from '../online/netTypes';
 import {
   FriendRequestDoc,
@@ -55,9 +55,9 @@ interface OnlineHubModalProps {
   onRemoveFriend: (f: FriendshipDoc) => Promise<void>;
   onQuickMatch: () => void;
   onCreateRoom: (isPublic: boolean) => void;
-  onCreateRaid: () => void;
+  onCreateRaid: (raidId: RaidId) => void;
   onStartRaid: () => void;
-  onStartSoloRaid: () => void;
+  onStartSoloRaid: (raidId: RaidId) => void;
   onJoinRoom: (code: string) => void;
   onLeaveRoom: () => void;
   onSelectFighter: (id: FighterId) => void;
@@ -407,52 +407,74 @@ export function OnlineHubModal({
                 <>
                   {!room ? (
                     tab === 'raids' ? (
-                      <div className="space-y-4">
-                        <div className="border-2 border-amber-400/75 bg-gradient-to-br from-[#231208] via-[#1b0f22] to-[#0f172a] p-5 space-y-4">
-                          <div className="flex flex-wrap items-start justify-between gap-3">
-                            <div>
-                              <span className="font-pixel text-[8px] px-2 py-1 bg-amber-500 text-black uppercase">
-                                CO-OP BOSS RAID · 1–3 PLAYERS
-                              </span>
-                              <h3 className="font-display text-4xl font-extrabold text-white mt-2 leading-none">
-                                Taming Mahoraga
-                              </h3>
-                              <p className="text-xs sm:text-sm text-stone-300 mt-1.5 max-w-xl leading-relaxed">
-                                Team up with up to <strong className="text-white">2 friends</strong> (or go solo). Defeat <strong className="text-sky-300">Phase 1: Megumi</strong> to trigger <strong className="text-amber-300">Phase 2: Mahoraga</strong>.
-                              </p>
-                            </div>
-                            <div className="border border-amber-400/45 bg-black/50 px-3.5 py-2 text-right">
-                              <div className="text-[10px] font-bold uppercase text-amber-300">Victory Rewards</div>
-                              <div className="font-display text-2xl font-extrabold text-amber-200 leading-tight">
-                                +500 Coins
-                              </div>
-                              <div className="text-[10px] text-rose-200 mt-0.5">
-                                Sukuna Users: <strong className="text-white">Summon Mahoraga (Key 5)</strong>
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-3 pt-1">
-                            <button
-                              onClick={onCreateRaid}
-                              className="inline-flex items-center gap-2 px-6 py-2.5 bg-amber-500 hover:bg-amber-400 text-[#120914] font-display text-2xl font-extrabold tracking-wide border-2 border-amber-200 cursor-pointer"
+                      <div className="space-y-3.5">
+                        {Object.values(RAIDS).map((rc) => {
+                          const reqCfg = getFighterConfig(rc.requiredFighter);
+                          return (
+                            <div
+                              key={rc.id}
+                              className={`border-2 ${rc.border} bg-gradient-to-br ${rc.bgGradient} p-4 sm:p-5 space-y-3.5`}
                             >
-                              <Users className="w-5 h-5" />
-                              <span>Host Co-Op Raid (Invite Friends)</span>
-                            </button>
-                            <button
-                              onClick={onStartSoloRaid}
-                              className="inline-flex items-center gap-2 px-5 py-2.5 bg-rose-700 hover:bg-rose-600 text-white font-display text-xl font-extrabold tracking-wide border border-amber-200/60 cursor-pointer"
-                            >
-                              <Flame className="w-4 h-4" />
-                              <span>Play Solo Now</span>
-                            </button>
-                          </div>
+                              <div className="flex flex-wrap items-start justify-between gap-3">
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span
+                                      className="font-pixel text-[8px] px-2 py-1 text-black uppercase"
+                                      style={{ backgroundColor: rc.accent }}
+                                    >
+                                      CO-OP BOSS RAID · 1–3 PLAYERS
+                                    </span>
+                                    <span className="font-pixel text-[8px] px-2 py-1 border border-white/25 bg-black/50 text-amber-200 uppercase">
+                                      {rc.rewardBadge}
+                                    </span>
+                                  </div>
+                                  <h3 className="font-display text-3xl sm:text-4xl font-extrabold text-white mt-2 leading-none">
+                                    {rc.title}
+                                  </h3>
+                                  <div className="text-[11px] font-bold text-amber-200/95 mt-1">
+                                    {rc.subtitle}
+                                  </div>
+                                  <p className="text-xs sm:text-sm text-stone-300 mt-1.5 max-w-xl leading-relaxed">
+                                    {rc.description}
+                                  </p>
+                                </div>
+                                <div className="border border-white/20 bg-black/55 px-3.5 py-2 text-right shrink-0">
+                                  <div className="text-[10px] font-bold uppercase text-amber-300">Victory Rewards</div>
+                                  <div className="font-display text-2xl font-extrabold text-amber-200 leading-tight">
+                                    +500 Coins
+                                  </div>
+                                  <div className="text-[10px] text-rose-200 mt-0.5">
+                                    {reqCfg.name}: <strong className="text-white">{rc.rewardLabel}</strong>
+                                  </div>
+                                </div>
+                              </div>
 
-                          <div className="border-t border-white/10 pt-3 text-[11px] text-stone-300">
-                            <strong className="text-amber-300">Important:</strong> Only players who fight in the raid using <strong className="text-white">SUKUNA</strong> unlock the <strong className="text-amber-200">Summon Mahoraga</strong> extra ability (equipped in <strong className="text-white">Characters → Key 5</strong>).
-                          </div>
-                        </div>
+                              <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
+                                <button
+                                  onClick={() => onCreateRaid(rc.id)}
+                                  className="inline-flex items-center gap-2 px-5 py-2 text-[#120914] font-display text-xl font-extrabold tracking-wide border-2 border-white/75 cursor-pointer hover:brightness-110 transition"
+                                  style={{ backgroundColor: rc.accent }}
+                                >
+                                  <Users className="w-4 h-4" />
+                                  <span>Host Co-Op Raid</span>
+                                </button>
+                                <button
+                                  onClick={() => onStartSoloRaid(rc.id)}
+                                  className="inline-flex items-center gap-2 px-4 py-2 bg-rose-700 hover:bg-rose-600 text-white font-display text-lg font-extrabold tracking-wide border border-white/40 cursor-pointer"
+                                >
+                                  <Flame className="w-4 h-4" />
+                                  <span>Play Solo Now</span>
+                                </button>
+                              </div>
+
+                              <div className="border-t border-white/10 pt-2.5 text-[11px] text-stone-300">
+                                <strong style={{ color: rc.accent }}>Character-Locked Reward:</strong> Only players who fight using{' '}
+                                <strong className="text-white">{reqCfg.name.toUpperCase()}</strong> unlock{' '}
+                                <strong className="text-amber-200">{rc.rewardLabel}</strong> in <strong className="text-white">Characters</strong>.
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
                     ) : (
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -531,7 +553,7 @@ export function OnlineHubModal({
                             }`}
                           >
                             {room.kind === 'raid'
-                              ? 'RAID · TAMING MAHORAGA'
+                              ? `RAID · ${RAIDS[room.raidId ?? 'taming_mahoraga'].title.toUpperCase()}`
                               : room.isPublic
                                 ? 'PUBLIC MATCH'
                                 : 'PRIVATE ROOM'}
@@ -549,7 +571,7 @@ export function OnlineHubModal({
                           </button>
                           <span className="text-xs text-stone-400">
                             {room.kind === 'raid'
-                              ? `${room.players.filter(Boolean).length}/3 Raiders — Host can launch anytime`
+                              ? `${room.players.filter(Boolean).length}/3 Raiders · Reward: ${RAIDS[room.raidId ?? 'taming_mahoraga'].rewardLabel}`
                               : room.players[1]
                                 ? 'Both fighters joined — ready up!'
                                 : 'Waiting for opponent…'}

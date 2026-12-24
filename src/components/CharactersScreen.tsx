@@ -390,12 +390,12 @@ export function CharactersScreen({
             </div>
           </div>
 
-          {/* Extra Abilities (Key 5) */}
+          {/* Extra Abilities / Unlocked Forms */}
           <div className="rounded-xl border border-white/10 bg-slate-950/75 p-3.5 flex flex-col gap-2.5">
             <div className="flex items-center justify-between">
               <span className="text-[10px] font-black uppercase tracking-[0.14em] text-amber-300 flex items-center gap-1.5">
                 <Sparkles className="h-3.5 w-3.5" />
-                Extra Ability · Key [5] / [U]
+                Extra Ability / Unlocked Form
               </span>
               {equippedExtra && (
                 <button
@@ -409,16 +409,21 @@ export function CharactersScreen({
             </div>
 
             {availableExtras.length === 0 ? (
-              <div className="rounded-lg border border-white/10 bg-white/5 p-3 text-xs text-slate-400">
-                No raid-exclusive extra ability is available for {fighter.name} yet. Clear the{' '}
-                <span className="text-amber-300 font-semibold">Taming Mahoraga</span> raid with{' '}
-                <span className="text-rose-300 font-semibold">Sukuna</span> to unlock{' '}
-                <span className="text-white font-semibold">Summon Mahoraga</span>.
+              <div className="rounded-lg border border-white/10 bg-white/5 p-3 text-xs text-slate-400 leading-relaxed">
+                No raid-exclusive reward is available for {fighter.name} yet. Clear raids with matching fighters to unlock exclusives:
+                <div className="mt-1.5 space-y-0.5 text-[11px]">
+                  <div><span className="text-amber-300 font-semibold">Taming Mahoraga</span> · <span className="text-white">Sukuna</span> → Summon Mahoraga (Key 5)</div>
+                  <div><span className="text-rose-300 font-semibold">Arising Igris</span> · <span className="text-white">Sung Jin-Woo</span> → Summon Igris (Key 5)</div>
+                  <div><span className="text-orange-300 font-semibold">Taming Kurama</span> · <span className="text-white">Naruto</span> → Kurama Link Mode (LV 15 Form)</div>
+                </div>
               </div>
             ) : (
               availableExtras.map((ex) => {
                 const isUnlocked = unlockedForFighter.includes(ex.id);
                 const isEquipped = equippedExtra === ex.id;
+                const reqLv = ex.requiredLevel ?? 1;
+                const meetsLevel = level >= reqLv;
+                const isForm = ex.kind === 'form';
                 return (
                   <div
                     key={ex.id}
@@ -432,12 +437,18 @@ export function CharactersScreen({
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="text-sm font-black uppercase tracking-wide text-white">
                             {ex.name}
                           </span>
-                          <span className="rounded px-1.5 py-0.5 text-[8px] font-black uppercase bg-amber-500/25 text-amber-200 border border-amber-400/40">
-                            Key 5
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[8px] font-black uppercase border ${
+                              isForm
+                                ? 'bg-yellow-400/20 text-yellow-200 border-yellow-300/50'
+                                : 'bg-amber-500/25 text-amber-200 border-amber-400/40'
+                            }`}
+                          >
+                            {isForm ? `FORM · LV ${reqLv}` : 'KEY 5'}
                           </span>
                         </div>
                         <p className="text-[11px] text-slate-300 mt-1 leading-relaxed">
@@ -447,17 +458,36 @@ export function CharactersScreen({
                     </div>
 
                     {isUnlocked ? (
-                      <button
-                        type="button"
-                        onClick={() => onEquipExtra(fighter.id, isEquipped ? null : ex.id)}
-                        className={`w-full rounded-lg py-2 text-[11px] font-black uppercase tracking-wider cursor-pointer transition ${
-                          isEquipped
-                            ? 'bg-emerald-500/25 border border-emerald-400/50 text-emerald-100'
-                            : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
-                        }`}
-                      >
-                        {isEquipped ? 'Equipped on Key 5' : 'Equip on Key 5'}
-                      </button>
+                      !isEquipped && !meetsLevel ? (
+                        <button
+                          type="button"
+                          disabled
+                          className="w-full rounded-lg py-2 text-[11px] font-black uppercase tracking-wider bg-slate-800 border border-white/10 text-rose-200 cursor-not-allowed flex items-center justify-center gap-1.5"
+                        >
+                          <Lock className="h-3.5 w-3.5" />
+                          Requires LV {reqLv} (Currently LV {level})
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => onEquipExtra(fighter.id, isEquipped ? null : ex.id)}
+                          className={`w-full rounded-lg py-2 text-[11px] font-black uppercase tracking-wider cursor-pointer transition ${
+                            isEquipped
+                              ? 'bg-emerald-500/25 border border-emerald-400/50 text-emerald-100'
+                              : isForm
+                                ? 'bg-gradient-to-r from-yellow-400 to-amber-500 hover:brightness-110 text-slate-950'
+                                : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                          }`}
+                        >
+                          {isEquipped
+                            ? isForm
+                              ? 'Form Equipped (Active in Match)'
+                              : 'Equipped on Key 5'
+                            : isForm
+                              ? 'Equip Form'
+                              : 'Equip on Key 5'}
+                        </button>
+                      )
                     ) : (
                       <div className="flex items-center justify-between gap-2 pt-1">
                         <span className="text-[10px] text-rose-200 flex items-center gap-1">

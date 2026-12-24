@@ -37,7 +37,8 @@ const ALLOWED_FIGHTERS = new Set([
   'escanor',
 ]);
 const ALLOWED_STAGES = new Set(['shrine', 'bamboo', 'bridge', 'mirror', 'wisteria', 'crater']);
-const ALLOWED_EXTRAS = new Set(['summon_mahoraga']);
+const ALLOWED_EXTRAS = new Set(['summon_mahoraga', 'summon_igris', 'kurama_link_mode']);
+const ALLOWED_RAIDS = new Set(['taming_mahoraga', 'arising_igris', 'taming_kurama']);
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 interface ClientMeta {
@@ -62,7 +63,7 @@ interface RoomPlayer {
 interface Room {
   code: string;
   kind: 'duel' | 'raid';
-  raidId?: 'taming_mahoraga';
+  raidId?: 'taming_mahoraga' | 'arising_igris' | 'taming_kurama';
   maxPlayers: 2 | 3;
   isPublic: boolean;
   stageId: string;
@@ -109,6 +110,13 @@ function sanitizeLevel(raw: unknown): number {
 function sanitizeExtra(raw: unknown): string | null {
   if (typeof raw === 'string' && ALLOWED_EXTRAS.has(raw)) return raw;
   return null;
+}
+
+function sanitizeRaid(raw: unknown): 'taming_mahoraga' | 'arising_igris' | 'taming_kurama' {
+  if (typeof raw === 'string' && ALLOWED_RAIDS.has(raw)) {
+    return raw as 'taming_mahoraga' | 'arising_igris' | 'taming_kurama';
+  }
+  return 'taming_mahoraga';
 }
 
 function serializeRoom(room: Room) {
@@ -348,13 +356,16 @@ async function bootstrap() {
         meta.fighterId = sanitizeFighter(msg.fighterId);
         meta.level = sanitizeLevel(msg.level);
         meta.extraAbility = sanitizeExtra(msg.extraAbility);
+        const raidId = sanitizeRaid(msg.raidId);
+        const defaultStage =
+          raidId === 'arising_igris' ? 'mirror' : raidId === 'taming_kurama' ? 'bamboo' : 'crater';
         const room: Room = {
           code,
           kind: 'raid',
-          raidId: 'taming_mahoraga',
+          raidId,
           maxPlayers: 3,
           isPublic: false,
-          stageId: sanitizeStage(msg.stageId ?? 'crater'),
+          stageId: sanitizeStage(msg.stageId ?? defaultStage),
           status: 'waiting',
           players: [{ meta, ready: true, rematch: false }, null, null],
           matchId: null,

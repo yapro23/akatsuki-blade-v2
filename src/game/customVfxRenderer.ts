@@ -16,6 +16,166 @@ export function drawCustomProjectile(
   ownerY: number
 ): boolean {
   switch (p.kind) {
+    case 'chakraClawRush': {
+      // Extending golden chakra arms & slashing claws!
+      ctx.save();
+      const segs = 7;
+      for (let i = 0; i < segs; i++) {
+        const u = i / segs;
+        const sx = ownerX + (rx - ownerX) * u;
+        const sy = ownerY - 28 + Math.sin(t * 0.45 + i * 1.1) * 6;
+        ctx.fillStyle = i % 2 === 0 ? '#facc15' : '#fef08a';
+        ctx.beginPath();
+        ctx.arc(sx, sy, 5 + u * 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.translate(rx, ry);
+      ctx.scale(dir, 1);
+      ctx.fillStyle = '#fef08a';
+      for (let ci = -1; ci <= 1; ci++) {
+        ctx.beginPath();
+        ctx.moveTo(-6, ci * 5);
+        ctx.lineTo(20, ci * 9);
+        ctx.lineTo(6, ci * 5 + 4);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.strokeStyle = '#09090b';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-4, -6);
+      ctx.lineTo(14, -10);
+      ctx.stroke();
+      ctx.restore();
+      return true;
+    }
+
+    case 'miniBijuuBomb': {
+      // Fast explosive black-and-purple Tailed Beast Bomb energy sphere!
+      ctx.save();
+      ctx.translate(rx, ry);
+      const rad = p.frame >= 18 || p.impactDone ? 28 + (p.frame % 6) * 2 : 16 + Math.sin(t * 0.6) * 2;
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = '#7e22ce';
+      ctx.beginPath();
+      ctx.arc(0, 0, rad + 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.fillStyle = '#09090b';
+      ctx.beginPath();
+      ctx.arc(0, 0, rad, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#c084fc';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, rad - 2, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#e879f9';
+      ctx.beginPath();
+      ctx.arc(0, 0, rad * 0.35, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      return true;
+    }
+
+    case 'planetaryRasengan': {
+      // Giant central Rasengan surrounded by 3 smaller orbiting Rasengans!
+      ctx.save();
+      ctx.translate(rx, ry);
+      ctx.globalCompositeOperation = 'lighter';
+      // Center giant sphere
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(0, 0, 22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.arc(0, 0, 15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(0, 0, 8, 0, Math.PI * 2);
+      ctx.fill();
+      // 3 smaller orbiting Rasengans
+      for (let oi = 0; oi < 3; oi++) {
+        const ang = t * 0.38 + (oi * Math.PI * 2) / 3;
+        const ox = Math.cos(ang) * 28;
+        const oy = Math.sin(ang) * 20;
+        ctx.fillStyle = '#7dd3fc';
+        ctx.beginPath();
+        ctx.arc(ox, oy, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fef9c3';
+        ctx.beginPath();
+        ctx.arc(ox, oy, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+      return true;
+    }
+
+    case 'kuramaRoar': {
+      // Giant glowing golden fox head roaring around Naruto with shockwave rings!
+      ctx.save();
+      ctx.translate(rx, ry);
+      ctx.scale(dir, 1);
+      const u = Math.min(1, p.frame / 26);
+      const alpha = Math.max(0, 1 - u * 0.72);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = alpha;
+      // Roar shockwave rings
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, 0, 32 + u * 64, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = '#f97316';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, 18 + u * 52, 0, Math.PI * 2);
+      ctx.stroke();
+      // Towering golden fox skull silhouette
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.moveTo(-26, -12);
+      ctx.lineTo(-34, -52); // left ear
+      ctx.lineTo(-6, -28);
+      ctx.lineTo(14, -52); // right ear
+      ctx.lineTo(20, -24);
+      ctx.lineTo(48, -10); // upper jaw
+      ctx.lineTo(22, 4);
+      ctx.lineTo(46, 22); // roaring lower jaw
+      ctx.lineTo(-22, 26);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#09090b';
+      ctx.fillRect(6, -18, 10, 4); // fierce black eye slit
+      ctx.fillStyle = '#fef9c3';
+      ctx.fillRect(10, -17, 4, 2);
+      ctx.restore();
+      return true;
+    }
+
+    case 'igrisCrimsonSlash': {
+      // Sweeping crimson or shadow-purple crescent wave from Igris!
+      ctx.save();
+      ctx.translate(rx, ry);
+      ctx.scale(dir, 1);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = 9;
+      ctx.beginPath();
+      ctx.arc(-10, 0, 26, -1.05, 1.05);
+      ctx.stroke();
+      ctx.strokeStyle = p.brightColor;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(-8, 0, 24, -0.95, 0.95);
+      ctx.stroke();
+      ctx.restore();
+      return true;
+    }
+
     case 'waterDragon': {
       // Sinuous Water Breathing dragon serpent with foam crest and glowing cyan eyes
       ctx.save();
