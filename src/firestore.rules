@@ -1,0 +1,416 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Default-deny catch-all safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Global Primitives ----------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCode(code) {
+      return code is string && code.size() == 6 && code.matches('^[A-Z0-9]{6}$');
+    }
+
+    function isValidFighterId(fid) {
+      return fid is string && fid.size() >= 2 && fid.size() <= 24 && fid.matches('^[a-z]+$');
+    }
+
+    function isValidStageId(sid) {
+      return sid in ['shrine', 'bamboo', 'bridge', 'mirror', 'wisteria', 'crater'];
+    }
+
+    function isValidDisplayName(name) {
+      return name is string && name.size() >= 2 && name.size() <= 24;
+    }
+
+    // ---------- Entity Validation Blueprints ----------
+    function isValidUserPrivate(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProfile(data, pathUid) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'friendCode', 'favoriteFighter',
+          'wins', 'losses', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'friendCode', 'favoriteFighter',
+          'wins', 'losses', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == pathUid
+        && data.uid == request.auth.uid
+        && isValidDisplayName(data.displayName)
+        && isValidCode(data.friendCode)
+        && isValidFighterId(data.favoriteFighter)
+        && data.wins is int && data.wins >= 0 && data.wins <= 100000
+        && data.losses is int && data.losses >= 0 && data.losses <= 100000
+        && data.status in ['online', 'in_match', 'offline']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserSave(data, pathUid) {
+      return data.keys().hasAll([
+          'uid', 'totalWins', 'winStreak', 'bestStreak', 'bestCombo',
+          'matchesPlayed', 'coins', 'packsOpened', 'unlocked',
+          'fighterLevels', 'extraUnlocked', 'equippedExtra',
+          'selectedFighter', 'selectedStage', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'totalWins', 'winStreak', 'bestStreak', 'bestCombo',
+          'matchesPlayed', 'coins', 'packsOpened', 'unlocked',
+          'fighterLevels', 'extraUnlocked', 'equippedExtra',
+          'selectedFighter', 'selectedStage', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == pathUid
+        && data.uid == request.auth.uid
+        && data.totalWins is int && data.totalWins >= 0 && data.totalWins <= 1000000
+        && data.winStreak is int && data.winStreak >= 0 && data.winStreak <= 1000000
+        && data.bestStreak is int && data.bestStreak >= 0 && data.bestStreak <= 1000000
+        && data.bestCombo is int && data.bestCombo >= 0 && data.bestCombo <= 10000
+        && data.matchesPlayed is int && data.matchesPlayed >= 0 && data.matchesPlayed <= 1000000
+        && data.coins is int && data.coins >= 0 && data.coins <= 100000000
+        && data.packsOpened is int && data.packsOpened >= 0 && data.packsOpened <= 1000000
+        && data.unlocked is list && data.unlocked.size() >= 1 && data.unlocked.size() <= 64
+        && data.unlocked[0] is string && data.unlocked[0].size() >= 2 && data.unlocked[0].size() <= 24
+        && data.fighterLevels is map && data.fighterLevels.size() <= 64
+        && data.extraUnlocked is map && data.extraUnlocked.size() <= 64
+        && data.equippedExtra is map && data.equippedExtra.size() <= 64
+        && isValidFighterId(data.selectedFighter)
+        && isValidStageId(data.selectedStage)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFriendCode(data, pathCode) {
+      return data.keys().hasAll(['code', 'uid', 'createdAt'])
+        && data.keys().hasOnly(['code', 'uid', 'createdAt'])
+        && isValidCode(data.code)
+        && data.code == pathCode
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.createdAt is timestamp;
+    }
+
+    function isValidFriendRequest(data) {
+      return data.keys().hasAll([
+          'fromUid', 'toUid', 'fromName', 'toName',
+          'fromCode', 'toCode', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'fromUid', 'toUid', 'fromName', 'toName',
+          'fromCode', 'toCode', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.fromUid)
+        && isValidId(data.toUid)
+        && data.fromUid != data.toUid
+        && isValidDisplayName(data.fromName)
+        && isValidDisplayName(data.toName)
+        && isValidCode(data.fromCode)
+        && isValidCode(data.toCode)
+        && data.status in ['pending', 'accepted', 'declined']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFriendship(data) {
+      return data.keys().hasAll([
+          'uidA', 'uidB', 'members', 'nameA', 'nameB',
+          'codeA', 'codeB', 'requestId', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'uidA', 'uidB', 'members', 'nameA', 'nameB',
+          'codeA', 'codeB', 'requestId', 'createdAt'
+        ])
+        && isValidId(data.uidA)
+        && isValidId(data.uidB)
+        && data.uidA < data.uidB
+        && data.members is list
+        && data.members.size() == 2
+        && data.members[0] == data.uidA
+        && data.members[1] == data.uidB
+        && isValidDisplayName(data.nameA)
+        && isValidDisplayName(data.nameB)
+        && isValidCode(data.codeA)
+        && isValidCode(data.codeB)
+        && data.requestId is string && data.requestId.size() >= 3 && data.requestId.size() <= 260
+        && data.requestId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMatchInvite(data) {
+      return data.keys().hasAll([
+          'fromUid', 'toUid', 'fromName', 'toName',
+          'roomCode', 'stageId', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'fromUid', 'toUid', 'fromName', 'toName',
+          'roomCode', 'stageId', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.fromUid)
+        && isValidId(data.toUid)
+        && data.fromUid != data.toUid
+        && isValidDisplayName(data.fromName)
+        && isValidDisplayName(data.toName)
+        && isValidCode(data.roomCode)
+        && isValidStageId(data.stageId)
+        && data.status in ['pending', 'accepted', 'declined', 'expired']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMatchRecord(data, pathId) {
+      return data.keys().hasAll([
+          'matchId', 'player1Uid', 'player2Uid', 'members',
+          'player1Name', 'player2Name', 'fighter1', 'fighter2',
+          'winnerUid', 'roomCode', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'matchId', 'player1Uid', 'player2Uid', 'members',
+          'player1Name', 'player2Name', 'fighter1', 'fighter2',
+          'winnerUid', 'roomCode', 'createdAt'
+        ])
+        && isValidId(data.matchId)
+        && data.matchId == pathId
+        && isValidId(data.player1Uid)
+        && isValidId(data.player2Uid)
+        && data.player1Uid != data.player2Uid
+        && data.members is list
+        && data.members.size() == 2
+        && data.members[0] == data.player1Uid
+        && data.members[1] == data.player2Uid
+        && isValidDisplayName(data.player1Name)
+        && isValidDisplayName(data.player2Name)
+        && isValidFighterId(data.fighter1)
+        && isValidFighterId(data.fighter2)
+        && (data.winnerUid == data.player1Uid || data.winnerUid == data.player2Uid || data.winnerUid == 'draw')
+        && isValidCode(data.roomCode)
+        && data.createdAt is timestamp;
+    }
+
+    // ---------- Private User Data (PII Isolated) ----------
+    match /usersPrivate/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
+      allow list: if false;
+      allow create: if isVerified()
+        && isValidId(uid)
+        && isValidUserPrivate(incoming())
+        && incoming().uid == uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(uid)
+        && isValidUserPrivate(incoming())
+        && existing().uid == request.auth.uid
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // ---------- Permanent Owner-Only Cloud Save ----------
+    match /userSaves/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
+      allow list: if false;
+      allow create: if isVerified()
+        && isValidId(uid)
+        && isValidUserSave(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(uid)
+        && isValidUserSave(incoming(), uid)
+        && existing().uid == request.auth.uid
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'totalWins', 'winStreak', 'bestStreak', 'bestCombo',
+          'matchesPlayed', 'coins', 'packsOpened', 'unlocked',
+          'fighterLevels', 'extraUnlocked', 'equippedExtra',
+          'selectedFighter', 'selectedStage', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // ---------- Public Non-PII Player Profiles ----------
+    match /profiles/{uid} {
+      allow get: if isSignedIn() && isValidId(uid);
+      allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(uid)
+        && isValidProfile(incoming(), uid)
+        && incoming().wins == 0
+        && incoming().losses == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/friendCodes/$(incoming().friendCode));
+      allow update: if isVerified()
+        && isValidId(uid)
+        && isValidProfile(incoming(), uid)
+        && existing().uid == request.auth.uid
+        && incoming().friendCode == existing().friendCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'favoriteFighter', 'status', 'updatedAt'])
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['wins', 'losses', 'updatedAt'])
+            && incoming().wins >= existing().wins
+            && incoming().losses >= existing().losses
+            && (incoming().wins - existing().wins + incoming().losses - existing().losses) == 1
+          )
+        );
+      allow delete: if false;
+    }
+
+    // ---------- Friend Code Exact Lookup Table ----------
+    match /friendCodes/{code} {
+      allow get: if isSignedIn() && isValidCode(code);
+      allow list: if false;
+      allow create: if isVerified()
+        && isValidCode(code)
+        && isValidFriendCode(incoming(), code)
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // ---------- Friend Requests ----------
+    match /friendRequests/{requestId} {
+      allow get: if isSignedIn()
+        && isValidId(requestId)
+        && (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
+      allow list: if isSignedIn()
+        && (resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid);
+      allow create: if isVerified()
+        && isValidId(requestId)
+        && isValidFriendRequest(incoming())
+        && incoming().fromUid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/profiles/$(incoming().toUid));
+      allow update: if isVerified()
+        && isValidId(requestId)
+        && isValidFriendRequest(incoming())
+        && existing().status == 'pending'
+        && existing().toUid == request.auth.uid
+        && incoming().fromUid == existing().fromUid
+        && incoming().toUid == existing().toUid
+        && incoming().fromName == existing().fromName
+        && incoming().toName == existing().toName
+        && incoming().fromCode == existing().fromCode
+        && incoming().toCode == existing().toCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().status in ['accepted', 'declined']
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isVerified()
+        && isValidId(requestId)
+        && (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
+    }
+
+    // ---------- Confirmed Friendships ----------
+    match /friends/{friendshipId} {
+      allow get: if isSignedIn()
+        && isValidId(friendshipId)
+        && request.auth.uid in existing().members;
+      allow list: if isSignedIn()
+        && request.auth.uid in resource.data.members;
+      allow create: if isVerified()
+        && isValidId(friendshipId)
+        && isValidFriendship(incoming())
+        && request.auth.uid in incoming().members
+        && incoming().createdAt == request.time
+        && getAfter(/databases/$(database)/documents/friendRequests/$(incoming().requestId)).data.status == 'accepted'
+        && getAfter(/databases/$(database)/documents/friendRequests/$(incoming().requestId)).data.toUid == request.auth.uid
+        && getAfter(/databases/$(database)/documents/friendRequests/$(incoming().requestId)).data.fromUid in incoming().members;
+      allow update: if false;
+      allow delete: if isVerified()
+        && isValidId(friendshipId)
+        && request.auth.uid in existing().members;
+    }
+
+    // ---------- Live 1v1 Match Invites ----------
+    match /matchInvites/{inviteId} {
+      allow get: if isSignedIn()
+        && isValidId(inviteId)
+        && (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
+      allow list: if isSignedIn()
+        && (resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid);
+      allow create: if isVerified()
+        && isValidId(inviteId)
+        && isValidMatchInvite(incoming())
+        && incoming().fromUid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/profiles/$(incoming().toUid));
+      allow update: if isVerified()
+        && isValidId(inviteId)
+        && isValidMatchInvite(incoming())
+        && existing().status == 'pending'
+        && incoming().fromUid == existing().fromUid
+        && incoming().toUid == existing().toUid
+        && incoming().fromName == existing().fromName
+        && incoming().toName == existing().toName
+        && incoming().roomCode == existing().roomCode
+        && incoming().stageId == existing().stageId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && (
+          (existing().toUid == request.auth.uid && incoming().status in ['accepted', 'declined'])
+          || (existing().fromUid == request.auth.uid && incoming().status == 'expired')
+        );
+      allow delete: if isVerified()
+        && isValidId(inviteId)
+        && (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
+    }
+
+    // ---------- Online 1v1 Match History ----------
+    match /matchHistory/{matchId} {
+      allow get: if isSignedIn()
+        && isValidId(matchId)
+        && request.auth.uid in existing().members;
+      allow list: if isSignedIn()
+        && request.auth.uid in resource.data.members;
+      allow create: if isVerified()
+        && isValidId(matchId)
+        && isValidMatchRecord(incoming(), matchId)
+        && request.auth.uid in incoming().members
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}
