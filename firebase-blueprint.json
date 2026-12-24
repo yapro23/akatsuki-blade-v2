@@ -276,7 +276,7 @@
         },
         "stageId": {
           "type": "string",
-          "enum": ["shrine", "bamboo", "bridge", "mirror"]
+          "enum": ["shrine", "bamboo", "bridge", "mirror", "wisteria", "crater"]
         },
         "status": {
           "type": "string",
@@ -382,6 +382,92 @@
         "roomCode",
         "createdAt"
       ]
+    },
+    "UserSave": {
+      "title": "UserSave",
+      "description": "Permanent owner-only cloud save storing all player progression, unlocked fighters, levels, extra abilities, coins, records, and selections.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "totalWins": {
+          "type": "integer"
+        },
+        "winStreak": {
+          "type": "integer"
+        },
+        "bestStreak": {
+          "type": "integer"
+        },
+        "bestCombo": {
+          "type": "integer"
+        },
+        "matchesPlayed": {
+          "type": "integer"
+        },
+        "coins": {
+          "type": "integer"
+        },
+        "packsOpened": {
+          "type": "integer"
+        },
+        "unlocked": {
+          "type": "array",
+          "description": "Unlocked fighter IDs (bounded up to 64 entries)."
+        },
+        "fighterLevels": {
+          "type": "object",
+          "description": "Map of fighterId to integer level (1-15)."
+        },
+        "extraUnlocked": {
+          "type": "object",
+          "description": "Map of fighterId to unlocked ExtraAbilityId arrays."
+        },
+        "equippedExtra": {
+          "type": "object",
+          "description": "Map of fighterId to equipped ExtraAbilityId or null."
+        },
+        "selectedFighter": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 24,
+          "pattern": "^[a-z]+$"
+        },
+        "selectedStage": {
+          "type": "string",
+          "enum": ["shrine", "bamboo", "bridge", "mirror", "wisteria", "crater"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "totalWins",
+        "winStreak",
+        "bestStreak",
+        "bestCombo",
+        "matchesPlayed",
+        "coins",
+        "packsOpened",
+        "unlocked",
+        "fighterLevels",
+        "extraUnlocked",
+        "equippedExtra",
+        "selectedFighter",
+        "selectedStage",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -412,6 +498,10 @@
     "/matchHistory/{matchId}": {
       "schema": { "$ref": "MatchRecord" },
       "description": "Finished online 1v1 match history visible only to participants."
+    },
+    "/userSaves/{uid}": {
+      "schema": { "$ref": "UserSave" },
+      "description": "Owner-only permanent cloud save document for player progression and unlocks."
     }
   }
 }

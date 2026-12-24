@@ -1,0 +1,513 @@
+@import "tailwindcss";
+
+:root {
+  --font-pixel: "Silkscreen", ui-monospace, monospace;
+  --font-display: "Barlow Condensed", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #0d0912;
+    font-family: var(--font-display);
+    -webkit-font-smoothing: antialiased;
+    touch-action: none;
+  }
+}
+
+.font-pixel {
+  font-family: var(--font-pixel);
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.pixelated {
+  image-rendering: -moz-crisp-edges;
+  image-rendering: -webkit-crisp-edges;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.hp-skew-left {
+  transform: skewX(-18deg);
+}
+
+.hp-skew-right {
+  transform: skewX(18deg);
+}
+
+.text-stroke-dark {
+  text-shadow:
+    -2px -2px 0 #120914,
+     2px -2px 0 #120914,
+    -2px  2px 0 #120914,
+     2px  2px 0 #120914,
+     0px  4px 0 #120914;
+}
+
+.text-stroke-sm {
+  text-shadow:
+    -1px -1px 0 #120914,
+     1px -1px 0 #120914,
+    -1px  1px 0 #120914,
+     1px  1px 0 #120914,
+     0px  2px 0 #120914;
+}
+
+@keyframes calloutPop {
+  0% {
+    opacity: 0;
+    transform: scale(1.75) translateY(-6px);
+  }
+  20% {
+    opacity: 1;
+    transform: scale(0.96) translateY(0);
+  }
+  35% {
+    transform: scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-callout {
+  animation: calloutPop 260ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes superFlashSlide {
+  0% {
+    transform: translateX(-100%) skewX(-12deg);
+    opacity: 0;
+  }
+  18% {
+    transform: translateX(0%) skewX(-12deg);
+    opacity: 1;
+  }
+  82% {
+    transform: translateX(4%) skewX(-12deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(120%) skewX(-12deg);
+    opacity: 0;
+  }
+}
+
+.animate-super-cutin {
+  animation: superFlashSlide 680ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes sakuraDrift {
+  0% {
+    transform: translate3d(0, -10px, 0) rotate(0deg);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.9;
+  }
+  85% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate3d(-90px, 105vh, 0) rotate(320deg);
+    opacity: 0;
+  }
+}
+
+.animate-sakura {
+  animation: sakuraDrift linear infinite;
+}
+
+@keyframes clashSlam {
+  0% {
+    opacity: 0;
+    transform: scale(2.6) skewX(-10deg);
+    filter: brightness(2.2);
+  }
+  28% {
+    opacity: 1;
+    transform: scale(0.92) skewX(-10deg);
+    filter: brightness(1.4);
+  }
+  45% {
+    transform: scale(1.06) skewX(-10deg);
+    filter: brightness(1.1);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) skewX(-10deg);
+    filter: brightness(1);
+  }
+}
+
+.animate-clash-slam {
+  animation: clashSlam 380ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes clashShake {
+  0%, 100% { transform: translate(0, 0); }
+  20% { transform: translate(-3px, 2px); }
+  40% { transform: translate(3px, -2px); }
+  60% { transform: translate(-2px, -3px); }
+  80% { transform: translate(2px, 3px); }
+}
+
+.animate-clash-shake {
+  animation: clashShake 180ms linear infinite;
+}
+
+@keyframes clashBarSpark {
+  0%, 100% { transform: translate(-50%, -50%) scale(1) rotate(0deg); }
+  50% { transform: translate(-50%, -50%) scale(1.22) rotate(18deg); }
+}
+
+.animate-clash-spark {
+  animation: clashBarSpark 220ms ease-in-out infinite;
+}
+
+@keyframes editZoomIn {
+  0% {
+    transform: scale(1.24);
+    filter: contrast(1.45) brightness(1.4);
+  }
+  12% {
+    transform: scale(1.08);
+    filter: contrast(1.25) brightness(1.1);
+  }
+  100% {
+    transform: scale(1.0);
+    filter: contrast(1.12) brightness(1.0);
+  }
+}
+
+.animate-edit-zoom {
+  animation: editZoomIn 1450ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes editImpactFlash {
+  0% {
+    opacity: 0.95;
+  }
+  18% {
+    opacity: 0.12;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.animate-edit-flash {
+  animation: editImpactFlash 420ms ease-out forwards;
+}
+
+@keyframes cutInHold {
+  0% {
+    opacity: 0;
+    transform: scale(1.18);
+  }
+  10% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  88% {
+    opacity: 1;
+    transform: scale(1.03);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.08);
+  }
+}
+
+.animate-cutin-cinematic {
+  animation: cutInHold 2080ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes cutInHoldShort {
+  0% {
+    opacity: 0;
+    transform: translateX(-16%) skewX(-8deg);
+  }
+  14% {
+    opacity: 1;
+    transform: translateX(0%) skewX(-8deg);
+  }
+  84% {
+    opacity: 1;
+    transform: translateX(2%) skewX(-8deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(18%) skewX(-8deg);
+  }
+}
+
+.animate-cutin-short {
+  animation: cutInHoldShort 1420ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes eyeZoomPan {
+  0% {
+    transform: scale(2.35) translate(0%, 10%);
+    filter: contrast(1.65) brightness(0.75) saturate(1.4);
+  }
+  18% {
+    filter: contrast(1.8) brightness(1.35) saturate(1.55);
+  }
+  100% {
+    transform: scale(1.92) translate(0%, 8%);
+    filter: contrast(1.35) brightness(1.1) saturate(1.3);
+  }
+}
+
+.animate-eye-zoom {
+  animation: eyeZoomPan 2800ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes poseSnapOut {
+  0% {
+    transform: scale(1.65);
+    filter: grayscale(1) contrast(2.8) invert(1);
+  }
+  6% {
+    transform: scale(1.22);
+    filter: brightness(2.0) contrast(1.5);
+  }
+  20% {
+    transform: scale(1.09);
+    filter: brightness(1.18) contrast(1.22);
+  }
+  100% {
+    transform: scale(1.0);
+    filter: brightness(1.02) contrast(1.12);
+  }
+}
+
+.animate-pose-snap {
+  animation: poseSnapOut 3400ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes montageFlash {
+  0% {
+    filter: grayscale(1) contrast(3) invert(1);
+    transform: scale(1.28) rotate(-2deg);
+  }
+  24% {
+    filter: contrast(1.5) brightness(1.4) saturate(1.4);
+    transform: scale(1.12) rotate(0deg);
+  }
+  100% {
+    filter: contrast(1.2) brightness(1.05);
+    transform: scale(1.04) rotate(0deg);
+  }
+}
+
+.animate-montage-cut {
+  animation: montageFlash 260ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes speedlineSpin {
+  0% { transform: translate(-50%, -50%) rotate(0deg) scale(1); }
+  100% { transform: translate(-50%, -50%) rotate(360deg) scale(1.08); }
+}
+
+.animate-speedline-spin {
+  animation: speedlineSpin 11s linear infinite;
+}
+
+@keyframes beatPulseBorder {
+  0%, 100% { opacity: 0.35; transform: scale(1); }
+  50% { opacity: 0.9; transform: scale(1.015); }
+}
+
+.animate-beat-pulse {
+  animation: beatPulseBorder 460ms ease-in-out infinite;
+}
+
+@keyframes slashSweep {
+  0% {
+    transform: translateX(-120%) rotate(-18deg) scaleY(1.6);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(140%) rotate(-18deg) scaleY(0.4);
+    opacity: 0;
+  }
+}
+
+.animate-slash-sweep {
+  animation: slashSweep 580ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes domainCutinLong {
+  0% {
+    opacity: 0;
+  }
+  5% {
+    opacity: 1;
+  }
+  91% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.animate-cutin-long {
+  animation: domainCutinLong 3500ms ease-in-out forwards;
+}
+
+@keyframes shardBurstLeft {
+  0% { transform: translate(0, 0) rotate(0deg); opacity: 1; }
+  100% { transform: translate(-38vw, -22vh) rotate(-42deg) scale(0.7); opacity: 0; }
+}
+
+@keyframes shardBurstRight {
+  0% { transform: translate(0, 0) rotate(0deg); opacity: 1; }
+  100% { transform: translate(38vw, 24vh) rotate(48deg) scale(0.68); opacity: 0; }
+}
+
+.animate-shard-left {
+  animation: shardBurstLeft 1200ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-shard-right {
+  animation: shardBurstRight 1200ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes rgbGlitchPulse {
+  0%, 100% { transform: translate3d(0, 0, 0); opacity: 0; }
+  12% { transform: translate3d(-10px, 2px, 0); opacity: 0.45; }
+  24% { transform: translate3d(10px, -2px, 0); opacity: 0.38; }
+  36% { transform: translate3d(-4px, 0, 0); opacity: 0.2; }
+  48% { transform: translate3d(0, 0, 0); opacity: 0; }
+}
+
+.animate-rgb-glitch {
+  animation: rgbGlitchPulse 380ms steps(2, end) forwards;
+}
+
+@keyframes letterboxSlamIn {
+  0% { transform: scaleY(0); }
+  100% { transform: scaleY(1); }
+}
+
+.animate-letterbox-in {
+  animation: letterboxSlamIn 320ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes anamorphicSweep {
+  0% { transform: translateX(-120%) scaleX(0.6); opacity: 0; }
+  30% { opacity: 0.9; }
+  100% { transform: translateX(120%) scaleX(1.3); opacity: 0; }
+}
+
+.animate-flare-sweep {
+  animation: anamorphicSweep 920ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes cutinThreeBeat {
+  0% { opacity: 0; }
+  4% { opacity: 1; }
+  93% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+.animate-cutin-three {
+  animation: cutinThreeBeat 3500ms ease-in-out forwards;
+}
+
+@keyframes filmScanDrift {
+  0% { transform: translateY(0%); }
+  100% { transform: translateY(12%); }
+}
+
+.film-scanlines {
+  background-image: repeating-linear-gradient(
+    0deg,
+    rgba(255, 255, 255, 0.03) 0px,
+    rgba(255, 255, 255, 0.03) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+  animation: filmScanDrift 2.4s linear infinite;
+}
+
+@keyframes seamLightningGlow {
+  0%, 100% { filter: brightness(1.0) saturate(1.1); }
+  50% { filter: brightness(1.35) saturate(1.4); }
+}
+
+.animate-seam-glow {
+  animation: seamLightningGlow 320ms ease-in-out infinite;
+}
+
+@keyframes cardShineSweep {
+  0% { transform: translateX(-140%) skewX(-22deg); }
+  55%, 100% { transform: translateX(240%) skewX(-22deg); }
+}
+
+.animate-card-shine {
+  animation: cardShineSweep 2.6s ease-in-out infinite;
+}
+
+@keyframes lowHpPulse {
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 0.72; }
+}
+
+.animate-low-hp {
+  animation: lowHpPulse 850ms ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-callout,
+  .animate-super-cutin,
+  .animate-sakura,
+  .animate-clash-slam,
+  .animate-clash-shake,
+  .animate-clash-spark,
+  .animate-edit-zoom,
+  .animate-edit-flash,
+  .animate-cutin-cinematic,
+  .animate-cutin-short,
+  .animate-eye-zoom,
+  .animate-pose-snap,
+  .animate-montage-cut,
+  .animate-speedline-spin,
+  .animate-beat-pulse,
+  .animate-slash-sweep,
+  .animate-cutin-long,
+  .animate-shard-left,
+  .animate-shard-right,
+  .animate-rgb-glitch,
+  .animate-letterbox-in,
+  .animate-flare-sweep,
+  .animate-cutin-three,
+  .film-scanlines,
+  .animate-seam-glow,
+  .animate-card-shine,
+  .animate-low-hp {
+    animation: none;
+  }
+}

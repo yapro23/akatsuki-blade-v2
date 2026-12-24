@@ -30,8 +30,14 @@ const ALLOWED_FIGHTERS = new Set([
   'saitama',
   'broly',
   'aizen',
+  'mahoraga',
+  'killua',
+  'jinwoo',
+  'rengoku',
+  'escanor',
 ]);
 const ALLOWED_STAGES = new Set(['shrine', 'bamboo', 'bridge', 'mirror', 'wisteria', 'crater']);
+const ALLOWED_EXTRAS = new Set(['summon_mahoraga']);
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 interface ClientMeta {
@@ -40,8 +46,10 @@ interface ClientMeta {
   displayName: string;
   friendCode: string;
   fighterId: string;
+  level: number;
+  extraAbility: string | null;
   roomCode: string | null;
-  slot: 0 | 1 | null;
+  slot: 0 | 1 | 2 | null;
   authed: boolean;
 }
 
@@ -53,10 +61,13 @@ interface RoomPlayer {
 
 interface Room {
   code: string;
+  kind: 'duel' | 'raid';
+  raidId?: 'taming_mahoraga';
+  maxPlayers: 2 | 3;
   isPublic: boolean;
   stageId: string;
   status: 'waiting' | 'in_match' | 'finished';
-  players: [RoomPlayer | null, RoomPlayer | null];
+  players: Array<RoomPlayer | null>;
   matchId: string | null;
   createdAt: number;
 }
@@ -90,9 +101,22 @@ function sanitizeStage(raw: unknown): string {
   return 'shrine';
 }
 
+function sanitizeLevel(raw: unknown): number {
+  const n = typeof raw === 'number' && Number.isFinite(raw) ? Math.floor(raw) : 1;
+  return Math.max(1, Math.min(15, n));
+}
+
+function sanitizeExtra(raw: unknown): string | null {
+  if (typeof raw === 'string' && ALLOWED_EXTRAS.has(raw)) return raw;
+  return null;
+}
+
 function serializeRoom(room: Room) {
   return {
     roomCode: room.code,
+    kind: room.kind,
+    raidId: room.raidId,
+    maxPlayers: room.maxPlayers,
     isPublic: room.isPublic,
     stageId: room.stageId,
     status: room.status,
@@ -104,11 +128,13 @@ function serializeRoom(room: Room) {
             displayName: p.meta.displayName,
             friendCode: p.meta.friendCode,
             fighterId: p.meta.fighterId,
+            level: p.meta.level,
+            extraAbility: p.meta.extraAbility,
             ready: p.ready,
             connected: p.meta.ws.readyState === WebSocket.OPEN,
           }
         : null
-    ) as [unknown, unknown],
+    ),
   };
 }
 
@@ -120,13 +146,13 @@ function sendJson(ws: WebSocket, payload: unknown) {
 
 function broadcastRoomState(room: Room) {
   const serialized = serializeRoom(room);
-  for (const slot of [0, 1] as const) {
+  for (let slot = 0; slot < room.players.length; slot++) {
     const p = room.players[slot];
     if (p) {
       sendJson(p.meta.ws, {
         type: 'lobby:state',
         room: serialized,
-        yourSlot: slot,
+        yourSlot: slot as 0 | 1 | 2,
       });
     }
   }
@@ -141,10 +167,9 @@ function removeClientFromRoom(meta: ClientMeta, notifyLeave = true) {
   if (!room || oldSlot === null) return;
 
   room.players[oldSlot] = null;
-  const otherSlot: 0 | 1 = oldSlot === 0 ? 1 : 0;
-  const other = room.players[otherSlot];
+  const remaining = room.players.filter((p): p is RoomPlayer => p !== null);
 
-  if (!other) {
+  if (remaining.length === 0) {
     rooms.delete(room.code);
     return;
   }
@@ -152,51 +177,62 @@ function removeClientFromRoom(meta: ClientMeta, notifyLeave = true) {
   if (room.status === 'in_match' && notifyLeave) {
     room.status = 'waiting';
     room.matchId = null;
-    other.ready = false;
-    other.rematch = false;
-    sendJson(other.meta.ws, {
-      type: 'match:opponentLeft',
-      message: `${meta.displayName} left the match.`,
-    });
+    for (const p of remaining) {
+      p.ready = false;
+      p.rematch = false;
+      sendJson(p.meta.ws, {
+        type: 'match:opponentLeft',
+        message: `${meta.displayName} left the match.`,
+      });
+    }
   }
 
-  // Promote remaining player to host slot 0 so they can invite someone new
-  if (oldSlot === 0) {
-    room.players[0] = other;
-    room.players[1] = null;
-    other.meta.slot = 0;
-    other.ready = false;
-    other.rematch = false;
-  } else {
-    other.ready = false;
-    other.rematch = false;
+  // Compact slots so host is always slot 0
+  const nextPlayers: Array<RoomPlayer | null> = Array.from({ length: room.maxPlayers }, (_, i) => remaining[i] ?? null);
+  room.players = nextPlayers;
+  for (let i = 0; i < room.players.length; i++) {
+    const p = room.players[i];
+    if (p) {
+      p.meta.slot = i as 0 | 1 | 2;
+      p.ready = false;
+      p.rematch = false;
+    }
   }
   broadcastRoomState(room);
 }
 
 function startMatchIfReady(room: Room) {
+  if (room.kind === 'raid') {
+    const host = room.players[0];
+    if (!host) return;
+    const joined = room.players.filter((p): p is RoomPlayer => p !== null);
+    if (joined.some((p) => !p.ready)) return;
+    launchRoomMatch(room);
+    return;
+  }
   const p0 = room.players[0];
   const p1 = room.players[1];
   if (!p0 || !p1) return;
   if (!p0.ready || !p1.ready) return;
+  launchRoomMatch(room);
+}
 
+function launchRoomMatch(room: Room) {
   room.status = 'in_match';
-  room.matchId = `m_${room.code}_${Date.now()}`;
-  p0.rematch = false;
-  p1.rematch = false;
+  room.matchId = `${room.kind}_${room.code}_${Date.now()}`;
   const serialized = serializeRoom(room);
-  sendJson(p0.meta.ws, {
-    type: 'match:start',
-    room: serialized,
-    yourSlot: 0,
-    matchId: room.matchId,
-  });
-  sendJson(p1.meta.ws, {
-    type: 'match:start',
-    room: serialized,
-    yourSlot: 1,
-    matchId: room.matchId,
-  });
+  for (let slot = 0; slot < room.players.length; slot++) {
+    const p = room.players[slot];
+    if (p) {
+      p.rematch = false;
+      sendJson(p.meta.ws, {
+        type: 'match:start',
+        room: serialized,
+        yourSlot: slot as 0 | 1 | 2,
+        matchId: room.matchId,
+      });
+    }
+  }
 }
 
 async function bootstrap() {
@@ -236,6 +272,8 @@ async function bootstrap() {
       displayName: 'Fighter',
       friendCode: '000000',
       fighterId: 'goku',
+      level: 1,
+      extraAbility: null,
       roomCode: null,
       slot: null,
       authed: false,
@@ -269,6 +307,8 @@ async function bootstrap() {
             ? msg.friendCode
             : '000000';
         meta.fighterId = sanitizeFighter(msg.fighterId);
+        meta.level = sanitizeLevel(msg.level);
+        meta.extraAbility = sanitizeExtra(msg.extraAbility);
         meta.authed = true;
         return;
       }
@@ -282,8 +322,12 @@ async function bootstrap() {
         removeClientFromRoom(meta);
         const code = makeRoomCode();
         meta.fighterId = sanitizeFighter(msg.fighterId);
+        meta.level = sanitizeLevel(msg.level);
+        meta.extraAbility = sanitizeExtra(msg.extraAbility);
         const room: Room = {
           code,
+          kind: 'duel',
+          maxPlayers: 2,
           isPublic: Boolean(msg.isPublic),
           stageId: sanitizeStage(msg.stageId),
           status: 'waiting',
@@ -298,13 +342,41 @@ async function bootstrap() {
         return;
       }
 
+      if (type === 'lobby:createRaid') {
+        removeClientFromRoom(meta);
+        const code = makeRoomCode();
+        meta.fighterId = sanitizeFighter(msg.fighterId);
+        meta.level = sanitizeLevel(msg.level);
+        meta.extraAbility = sanitizeExtra(msg.extraAbility);
+        const room: Room = {
+          code,
+          kind: 'raid',
+          raidId: 'taming_mahoraga',
+          maxPlayers: 3,
+          isPublic: false,
+          stageId: sanitizeStage(msg.stageId ?? 'crater'),
+          status: 'waiting',
+          players: [{ meta, ready: true, rematch: false }, null, null],
+          matchId: null,
+          createdAt: Date.now(),
+        };
+        meta.roomCode = code;
+        meta.slot = 0;
+        rooms.set(code, room);
+        broadcastRoomState(room);
+        return;
+      }
+
       if (type === 'lobby:quickmatch') {
         removeClientFromRoom(meta);
         meta.fighterId = sanitizeFighter(msg.fighterId);
-        // Find an open public waiting room hosted by someone else
+        meta.level = sanitizeLevel(msg.level);
+        meta.extraAbility = sanitizeExtra(msg.extraAbility);
+        // Find an open public waiting duel room hosted by someone else
         let found: Room | null = null;
         for (const r of rooms.values()) {
           if (
+            r.kind === 'duel' &&
             r.isPublic &&
             r.status === 'waiting' &&
             r.players[0] &&
@@ -324,6 +396,8 @@ async function bootstrap() {
           const code = makeRoomCode();
           const room: Room = {
             code,
+            kind: 'duel',
+            maxPlayers: 2,
             isPublic: true,
             stageId: sanitizeStage(msg.stageId),
             status: 'waiting',
@@ -350,20 +424,24 @@ async function bootstrap() {
           sendJson(ws, { type: 'lobby:error', message: `Room ${rawCode} was not found.` });
           return;
         }
-        if (room.players[0]?.meta.uid === meta.uid) {
+        const existingIdx = room.players.findIndex((p) => p?.meta.uid === meta.uid);
+        if (existingIdx !== -1) {
           broadcastRoomState(room);
           return;
         }
-        if (room.players[1]) {
+        const openIdx = room.players.findIndex((p) => p === null);
+        if (openIdx === -1) {
           sendJson(ws, { type: 'lobby:error', message: `Room ${rawCode} is already full.` });
           return;
         }
         removeClientFromRoom(meta);
         meta.fighterId = sanitizeFighter(msg.fighterId);
-        room.players[1] = { meta, ready: false, rematch: false };
+        meta.level = sanitizeLevel(msg.level);
+        meta.extraAbility = sanitizeExtra(msg.extraAbility);
+        room.players[openIdx] = { meta, ready: false, rematch: false };
         room.status = 'waiting';
         meta.roomCode = room.code;
-        meta.slot = 1;
+        meta.slot = openIdx as 0 | 1 | 2;
         broadcastRoomState(room);
         return;
       }
@@ -378,13 +456,21 @@ async function bootstrap() {
       const room = rooms.get(meta.roomCode);
       if (!room) return;
       const myPlayer = room.players[meta.slot];
-      const otherSlot: 0 | 1 = meta.slot === 0 ? 1 : 0;
-      const otherPlayer = room.players[otherSlot];
       if (!myPlayer) return;
+
+      const sendToOthers = (payload: unknown) => {
+        for (let i = 0; i < room.players.length; i++) {
+          if (i !== meta.slot && room.players[i]) {
+            sendJson(room.players[i]!.meta.ws, payload);
+          }
+        }
+      };
 
       if (type === 'lobby:select') {
         meta.fighterId = sanitizeFighter(msg.fighterId);
-        myPlayer.ready = false;
+        if (msg.level !== undefined) meta.level = sanitizeLevel(msg.level);
+        if (msg.extraAbility !== undefined) meta.extraAbility = sanitizeExtra(msg.extraAbility);
+        if (room.kind === 'duel') myPlayer.ready = false;
         broadcastRoomState(room);
         return;
       }
@@ -400,49 +486,75 @@ async function bootstrap() {
       if (type === 'lobby:ready') {
         myPlayer.ready = Boolean(msg.ready);
         broadcastRoomState(room);
-        startMatchIfReady(room);
+        if (room.kind === 'duel') startMatchIfReady(room);
+        return;
+      }
+
+      if (type === 'raid:start') {
+        if (room.kind === 'raid' && meta.slot === 0) {
+          launchRoomMatch(room);
+        }
         return;
       }
 
       if (type === 'lobby:rematch') {
         myPlayer.rematch = true;
         myPlayer.ready = true;
-        if (room.players[0]?.rematch && room.players[1]?.rematch) {
-          startMatchIfReady(room);
+        const active = room.players.filter((p): p is RoomPlayer => p !== null);
+        if (active.length >= (room.kind === 'raid' ? 1 : 2) && active.every((p) => p.rematch)) {
+          launchRoomMatch(room);
         } else {
           broadcastRoomState(room);
         }
         return;
       }
 
-      if (type === 'match:input' && otherPlayer) {
-        sendJson(otherPlayer.meta.ws, {
-          type: 'match:input',
-          fromSlot: meta.slot,
-          input: msg.input,
-        });
+      if (type === 'match:input') {
+        const host = room.players[0];
+        if (room.kind === 'raid' && meta.slot !== 0 && host) {
+          sendJson(host.meta.ws, {
+            type: 'match:input',
+            fromSlot: meta.slot,
+            input: msg.input,
+          });
+        } else {
+          sendToOthers({
+            type: 'match:input',
+            fromSlot: meta.slot,
+            input: msg.input,
+          });
+        }
         return;
       }
 
-      if (type === 'match:ability' && otherPlayer) {
-        sendJson(otherPlayer.meta.ws, {
-          type: 'match:ability',
-          fromSlot: meta.slot,
-          slot: msg.slot,
-        });
+      if (type === 'match:ability') {
+        const host = room.players[0];
+        if (room.kind === 'raid' && meta.slot !== 0 && host) {
+          sendJson(host.meta.ws, {
+            type: 'match:ability',
+            fromSlot: meta.slot,
+            slot: msg.slot,
+          });
+        } else {
+          sendToOthers({
+            type: 'match:ability',
+            fromSlot: meta.slot,
+            slot: msg.slot,
+          });
+        }
         return;
       }
 
-      if (type === 'match:clashTap' && otherPlayer) {
-        sendJson(otherPlayer.meta.ws, {
+      if (type === 'match:clashTap') {
+        sendToOthers({
           type: 'match:clashTap',
           fromSlot: meta.slot,
         });
         return;
       }
 
-      if (type === 'match:snapshot' && meta.slot === 0 && otherPlayer) {
-        sendJson(otherPlayer.meta.ws, {
+      if (type === 'match:snapshot' && meta.slot === 0) {
+        sendToOthers({
           type: 'match:snapshot',
           snapshot: msg.snapshot,
         });
@@ -451,23 +563,19 @@ async function bootstrap() {
 
       if (type === 'match:end' && meta.slot === 0) {
         room.status = 'finished';
-        if (room.players[0]) {
-          room.players[0].ready = false;
-          room.players[0].rematch = false;
+        for (const p of room.players) {
+          if (p) {
+            p.ready = false;
+            p.rematch = false;
+          }
         }
-        if (room.players[1]) {
-          room.players[1].ready = false;
-          room.players[1].rematch = false;
-        }
-        const matchId = room.matchId ?? `m_${room.code}_${Date.now()}`;
-        if (otherPlayer) {
-          sendJson(otherPlayer.meta.ws, {
-            type: 'match:end',
-            winnerSlot: msg.winnerSlot,
-            stats: msg.stats,
-            matchId,
-          });
-        }
+        const matchId = room.matchId ?? `${room.kind}_${room.code}_${Date.now()}`;
+        sendToOthers({
+          type: 'match:end',
+          winnerSlot: msg.winnerSlot,
+          stats: msg.stats,
+          matchId,
+        });
       }
     });
 
