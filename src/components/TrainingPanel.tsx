@@ -212,7 +212,15 @@ export function TrainingPanel({
             </span>
             <select
               value={p1Id}
-              onChange={(e) => onSwapFighter(0, e.target.value as FighterId)}
+              onChange={(e) => {
+                onSwapFighter(0, e.target.value as FighterId);
+                e.currentTarget.blur();
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' || e.key === 'Tab') {
+                  e.currentTarget.blur();
+                }
+              }}
               className="flex-1 min-w-0 bg-[#1a1026] border border-white/20 text-white text-[11px] px-1.5 py-1 outline-none focus:border-cyan-400 cursor-pointer"
             >
               {FIGHTERS.map((f) => (
@@ -230,7 +238,15 @@ export function TrainingPanel({
             </span>
             <select
               value={p2Id}
-              onChange={(e) => onSwapFighter(1, e.target.value as FighterId)}
+              onChange={(e) => {
+                onSwapFighter(1, e.target.value as FighterId);
+                e.currentTarget.blur();
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' || e.key === 'Tab') {
+                  e.currentTarget.blur();
+                }
+              }}
               className="flex-1 min-w-0 bg-[#1a1026] border border-white/20 text-white text-[11px] px-1.5 py-1 outline-none focus:border-purple-400 cursor-pointer"
             >
               {FIGHTERS.map((f) => (

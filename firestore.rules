@@ -62,7 +62,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'uid', 'displayName', 'friendCode', 'favoriteFighter',
-          'wins', 'losses', 'status', 'createdAt', 'updatedAt'
+          'wins', 'losses', 'status', 'equippedTitle', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.uid)
         && data.uid == pathUid
@@ -73,6 +73,7 @@ service cloud.firestore {
         && data.wins is int && data.wins >= 0 && data.wins <= 100000
         && data.losses is int && data.losses >= 0 && data.losses <= 100000
         && data.status in ['online', 'in_match', 'offline']
+        && (!('equippedTitle' in data) || data.equippedTitle == null || (data.equippedTitle is string && data.equippedTitle.size() >= 2 && data.equippedTitle.size() <= 32 && data.equippedTitle.matches('^[a-z_]+$')))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -88,6 +89,7 @@ service cloud.firestore {
           'uid', 'totalWins', 'winStreak', 'bestStreak', 'bestCombo',
           'matchesPlayed', 'coins', 'packsOpened', 'unlocked',
           'fighterLevels', 'extraUnlocked', 'equippedExtra',
+          'unlockedTitles', 'equippedTitle', 'tokens', 'redeemedCodes',
           'selectedFighter', 'selectedStage', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.uid)
@@ -105,6 +107,10 @@ service cloud.firestore {
         && data.fighterLevels is map && data.fighterLevels.size() <= 64
         && data.extraUnlocked is map && data.extraUnlocked.size() <= 64
         && data.equippedExtra is map && data.equippedExtra.size() <= 64
+        && (!('unlockedTitles' in data) || (data.unlockedTitles is list && data.unlockedTitles.size() <= 32))
+        && (!('equippedTitle' in data) || data.equippedTitle == null || (data.equippedTitle is string && data.equippedTitle.size() >= 2 && data.equippedTitle.size() <= 32 && data.equippedTitle.matches('^[a-z_]+$')))
+        && (!('tokens' in data) || (data.tokens is map && data.tokens.size() <= 16))
+        && (!('redeemedCodes' in data) || (data.redeemedCodes is list && data.redeemedCodes.size() <= 128))
         && isValidFighterId(data.selectedFighter)
         && isValidStageId(data.selectedStage)
         && data.createdAt is timestamp
@@ -258,6 +264,7 @@ service cloud.firestore {
           'totalWins', 'winStreak', 'bestStreak', 'bestCombo',
           'matchesPlayed', 'coins', 'packsOpened', 'unlocked',
           'fighterLevels', 'extraUnlocked', 'equippedExtra',
+          'unlockedTitles', 'equippedTitle', 'tokens', 'redeemedCodes',
           'selectedFighter', 'selectedStage', 'updatedAt'
         ]);
       allow delete: if false;
@@ -283,7 +290,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'favoriteFighter', 'status', 'updatedAt'])
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'favoriteFighter', 'status', 'equippedTitle', 'updatedAt'])
           || (
             incoming().diff(existing()).affectedKeys().hasOnly(['wins', 'losses', 'updatedAt'])
             && incoming().wins >= existing().wins

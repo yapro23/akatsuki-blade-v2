@@ -17,97 +17,164 @@ export function drawCustomProjectile(
 ): boolean {
   switch (p.kind) {
     case 'chakraClawRush': {
-      // Extending golden chakra arms & slashing claws!
+      // Triple extending golden Kurama chakra arms with black magatama wrist seals & ripping claw slashes!
       ctx.save();
-      const segs = 7;
-      for (let i = 0; i < segs; i++) {
-        const u = i / segs;
-        const sx = ownerX + (rx - ownerX) * u;
-        const sy = ownerY - 28 + Math.sin(t * 0.45 + i * 1.1) * 6;
-        ctx.fillStyle = i % 2 === 0 ? '#facc15' : '#fef08a';
+      for (let arm = -1; arm <= 1; arm++) {
+        const yOff = arm * 12;
+        const cpX = (ownerX + rx) * 0.5;
+        const cpY = ownerY - 30 + yOff * 1.2 + Math.sin(t * 0.55 + arm * 1.8) * 10;
+        ctx.lineCap = 'round';
+        // Outer fiery amber glow
+        ctx.strokeStyle = '#f97316';
+        ctx.lineWidth = arm === 0 ? 11 : 7;
+        ctx.globalAlpha = 0.72;
         ctx.beginPath();
-        ctx.arc(sx, sy, 5 + u * 4, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.moveTo(ownerX, ownerY - 28 + arm * 5);
+        ctx.quadraticCurveTo(cpX, cpY, rx, ry + yOff * 0.55);
+        ctx.stroke();
+        // Golden chakra arm body
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = arm === 0 ? 7 : 4.5;
+        ctx.globalAlpha = 0.95;
+        ctx.beginPath();
+        ctx.moveTo(ownerX, ownerY - 28 + arm * 5);
+        ctx.quadraticCurveTo(cpX, cpY, rx, ry + yOff * 0.55);
+        ctx.stroke();
+        // White-hot inner core
+        ctx.strokeStyle = '#fef9c3';
+        ctx.lineWidth = arm === 0 ? 3 : 1.8;
+        ctx.beginPath();
+        ctx.moveTo(ownerX, ownerY - 28 + arm * 5);
+        ctx.quadraticCurveTo(cpX, cpY, rx, ry + yOff * 0.55);
+        ctx.stroke();
       }
       ctx.translate(rx, ry);
       ctx.scale(dir, 1);
-      ctx.fillStyle = '#fef08a';
+      // Black wrist seal cuff at hand base
+      ctx.fillStyle = '#09090b';
+      ctx.fillRect(-10, -14, 5, 28);
+      // Huge ripping golden-white claw arc blades
+      ctx.globalCompositeOperation = 'lighter';
       for (let ci = -1; ci <= 1; ci++) {
+        ctx.fillStyle = ci === 0 ? '#ffffff' : '#fef08a';
         ctx.beginPath();
-        ctx.moveTo(-6, ci * 5);
-        ctx.lineTo(20, ci * 9);
-        ctx.lineTo(6, ci * 5 + 4);
+        ctx.moveTo(-6, ci * 8 - 3);
+        ctx.quadraticCurveTo(14, ci * 13, 30, ci * 11);
+        ctx.quadraticCurveTo(14, ci * 8 + 4, -4, ci * 8 + 3);
         ctx.closePath();
         ctx.fill();
       }
-      ctx.strokeStyle = '#09090b';
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.moveTo(-4, -6);
-      ctx.lineTo(14, -10);
+      ctx.arc(-4, 0, 28, -0.95, 0.95);
       ctx.stroke();
       ctx.restore();
       return true;
     }
 
     case 'miniBijuuBomb': {
-      // Fast explosive black-and-purple Tailed Beast Bomb energy sphere!
+      // Swirling dense black Tailed Beast Bomb with orbiting positive/negative gold & violet chakra rings!
       ctx.save();
       ctx.translate(rx, ry);
-      const rad = p.frame >= 18 || p.impactDone ? 28 + (p.frame % 6) * 2 : 16 + Math.sin(t * 0.6) * 2;
+      const explode = p.impactDone || p.frame >= p.maxLife - 10;
+      const rad = explode ? 34 + (p.frame % 6) * 3 : 19 + Math.sin(t * 0.7) * 2.5;
+      // Outer violet-magenta bloom
       ctx.globalCompositeOperation = 'lighter';
-      ctx.fillStyle = '#7e22ce';
+      const grad = ctx.createRadialGradient(0, 0, rad * 0.3, 0, 0, rad + 18);
+      grad.addColorStop(0, '#c084fc');
+      grad.addColorStop(0.55, '#7e22ce');
+      grad.addColorStop(1, 'rgba(126,34,206,0)');
+      ctx.fillStyle = grad;
       ctx.beginPath();
-      ctx.arc(0, 0, rad + 6, 0, Math.PI * 2);
+      ctx.arc(0, 0, rad + 18, 0, Math.PI * 2);
       ctx.fill();
+      // Orbiting positive/negative chakra arcs
+      ctx.save();
+      ctx.rotate(t * 0.42);
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rad + 10, rad * 0.42, 0.4, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = '#e879f9';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rad + 10, rad * 0.42, -0.6, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      // Solid dense obsidian dark-matter core
       ctx.globalCompositeOperation = 'source-over';
       ctx.fillStyle = '#09090b';
       ctx.beginPath();
       ctx.arc(0, 0, rad, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#c084fc';
-      ctx.lineWidth = 2.5;
+      // Rim highlight & swirling inner violet-white crackle
+      ctx.strokeStyle = '#e879f9';
+      ctx.lineWidth = 2.8;
       ctx.beginPath();
-      ctx.arc(0, 0, rad - 2, 0, Math.PI * 2);
+      ctx.arc(0, 0, rad - 1.5, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.fillStyle = '#e879f9';
+      ctx.fillStyle = '#fef9c3';
       ctx.beginPath();
-      ctx.arc(0, 0, rad * 0.35, 0, Math.PI * 2);
+      ctx.arc(-rad * 0.25, -rad * 0.25, rad * 0.2, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
       return true;
     }
 
     case 'planetaryRasengan': {
-      // Giant central Rasengan surrounded by 3 smaller orbiting Rasengans!
+      // Giant swirling turquoise-gold central Rasengan + 3 tethered 3D-orbiting satellite Rasengans!
       ctx.save();
       ctx.translate(rx, ry);
       ctx.globalCompositeOperation = 'lighter';
-      // Center giant sphere
-      ctx.fillStyle = '#38bdf8';
+      // Back vortex shock ring
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.55)';
+      ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.arc(0, 0, 22, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#facc15';
+      ctx.arc(0, 0, 36 + Math.sin(t * 0.5) * 3, 0, Math.PI * 2);
+      ctx.stroke();
+      // Central giant glowing Rasengan
+      const cGrad = ctx.createRadialGradient(0, 0, 3, 0, 0, 28);
+      cGrad.addColorStop(0, '#ffffff');
+      cGrad.addColorStop(0.4, '#fef08a');
+      cGrad.addColorStop(0.75, '#38bdf8');
+      cGrad.addColorStop(1, 'rgba(56,189,248,0)');
+      ctx.fillStyle = cGrad;
       ctx.beginPath();
-      ctx.arc(0, 0, 15, 0, Math.PI * 2);
+      ctx.arc(0, 0, 28, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(0, 0, 8, 0, Math.PI * 2);
-      ctx.fill();
-      // 3 smaller orbiting Rasengans
-      for (let oi = 0; oi < 3; oi++) {
-        const ang = t * 0.38 + (oi * Math.PI * 2) / 3;
-        const ox = Math.cos(ang) * 28;
-        const oy = Math.sin(ang) * 20;
-        ctx.fillStyle = '#7dd3fc';
+      // Spinning chakra wind spirals on main sphere
+      ctx.strokeStyle = '#e0f2fe';
+      ctx.lineWidth = 2.2;
+      for (let si = 0; si < 3; si++) {
+        const a0 = t * 0.55 + (si * Math.PI * 2) / 3;
         ctx.beginPath();
-        ctx.arc(ox, oy, 9, 0, Math.PI * 2);
+        ctx.arc(0, 0, 17, a0, a0 + 1.5);
+        ctx.stroke();
+      }
+      // 3 smaller orbiting Rasengans tethered by golden chakra ribbons!
+      for (let oi = 0; oi < 3; oi++) {
+        const ang = t * 0.42 + (oi * Math.PI * 2) / 3;
+        const ox = Math.cos(ang) * 34;
+        const oy = Math.sin(ang) * 22;
+        ctx.strokeStyle = 'rgba(253, 224, 71, 0.72)';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(ox, oy);
+        ctx.stroke();
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(ox, oy, 11.5, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#fef9c3';
         ctx.beginPath();
-        ctx.arc(ox, oy, 4.5, 0, Math.PI * 2);
+        ctx.arc(ox, oy, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(ox, oy, 2.8, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
@@ -115,43 +182,87 @@ export function drawCustomProjectile(
     }
 
     case 'kuramaRoar': {
-      // Giant glowing golden fox head roaring around Naruto with shockwave rings!
+      // Towering fiercely sculpted golden Nine-Tails Avatar head roaring with sonic beam rings!
       ctx.save();
       ctx.translate(rx, ry);
       ctx.scale(dir, 1);
-      const u = Math.min(1, p.frame / 26);
-      const alpha = Math.max(0, 1 - u * 0.72);
+      const u = Math.min(1, p.frame / Math.max(1, p.maxLife));
+      const alpha = Math.max(0, 1 - u * 0.65);
       ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = alpha;
-      // Roar shockwave rings
-      ctx.strokeStyle = '#fde047';
-      ctx.lineWidth = 4;
+      // Expanding sonic golden-amber shockwave rings
+      for (let ri = 0; ri < 3; ri++) {
+        const rr = 28 + ri * 22 + u * 86;
+        ctx.strokeStyle = ri === 0 ? '#ffffff' : ri === 1 ? '#fde047' : '#f97316';
+        ctx.lineWidth = ri === 0 ? 5 : 3.5;
+        ctx.beginPath();
+        ctx.arc(10, 0, rr, -1.25, 1.25);
+        ctx.stroke();
+      }
+      // Radiant roaring mouth blast beam core
+      const mouthGrad = ctx.createRadialGradient(34, 8, 4, 58, 8, 76);
+      mouthGrad.addColorStop(0, '#ffffff');
+      mouthGrad.addColorStop(0.35, '#fef08a');
+      mouthGrad.addColorStop(0.7, 'rgba(249, 115, 22, 0.55)');
+      mouthGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+      ctx.fillStyle = mouthGrad;
       ctx.beginPath();
-      ctx.arc(0, 0, 32 + u * 64, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.strokeStyle = '#f97316';
-      ctx.lineWidth = 3;
+      ctx.arc(52, 8, 76, 0, Math.PI * 2);
+      ctx.fill();
+      // Towering golden Kurama fox skull silhouette (clean fierce anatomy!)
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = alpha * 0.88;
+      ctx.fillStyle = '#f59e0b';
       ctx.beginPath();
-      ctx.arc(0, 0, 18 + u * 52, 0, Math.PI * 2);
-      ctx.stroke();
-      // Towering golden fox skull silhouette
-      ctx.fillStyle = '#facc15';
-      ctx.beginPath();
-      ctx.moveTo(-26, -12);
-      ctx.lineTo(-34, -52); // left ear
-      ctx.lineTo(-6, -28);
-      ctx.lineTo(14, -52); // right ear
-      ctx.lineTo(20, -24);
-      ctx.lineTo(48, -10); // upper jaw
-      ctx.lineTo(22, 4);
-      ctx.lineTo(46, 22); // roaring lower jaw
-      ctx.lineTo(-22, 26);
+      ctx.moveTo(-42, 16);
+      ctx.lineTo(-48, -32);
+      ctx.lineTo(-56, -74); // swept-back left ear
+      ctx.lineTo(-18, -36);
+      ctx.lineTo(14, -76); // swept-back right ear
+      ctx.lineTo(28, -34);
+      ctx.lineTo(66, -12); // sharp upper fox snout
+      ctx.lineTo(30, 8);
+      ctx.lineTo(64, 30); // wide roaring lower jaw
+      ctx.lineTo(18, 42);
+      ctx.lineTo(-34, 36);
       ctx.closePath();
       ctx.fill();
+      // Bright yellow-gold face planes
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.moveTo(-26, -24);
+      ctx.lineTo(-46, -64);
+      ctx.lineTo(-12, -26);
+      ctx.lineTo(12, -62);
+      ctx.lineTo(22, -24);
+      ctx.lineTo(54, -8);
+      ctx.lineTo(22, 2);
+      ctx.lineTo(-22, 16);
+      ctx.closePath();
+      ctx.fill();
+      // Sharp obsidian outline & whisker seals
+      ctx.strokeStyle = '#09090b';
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+      // Glowing crimson-white Kurama slit eyes
       ctx.fillStyle = '#09090b';
-      ctx.fillRect(6, -18, 10, 4); // fierce black eye slit
-      ctx.fillStyle = '#fef9c3';
-      ctx.fillRect(10, -17, 4, 2);
+      ctx.beginPath();
+      ctx.moveTo(4, -22);
+      ctx.lineTo(24, -18);
+      ctx.lineTo(20, -11);
+      ctx.lineTo(4, -15);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(10, -19, 9, 5);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(14, -18, 2, 4);
+      // White roaring fangs
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(40, -1); ctx.lineTo(45, 9); ctx.lineTo(50, -3);
+      ctx.moveTo(46, 19); ctx.lineTo(50, 9); ctx.lineTo(55, 22);
+      ctx.fill();
       ctx.restore();
       return true;
     }
@@ -1100,6 +1211,586 @@ export function drawCustomProjectile(
       ctx.lineTo(4, 8);
       ctx.closePath();
       ctx.fill();
+      ctx.restore();
+      return true;
+    }
+
+    case 'cursedSwarm': {
+      ctx.save();
+      ctx.translate(rx, ry);
+      ctx.scale(dir, 1);
+      for (let i = 0; i < 4; i++) {
+        const ox = -i * 9 + Math.sin(t * 0.4 + i) * 3;
+        const oy = (i % 2 === 0 ? -4 : 3) + Math.cos(t * 0.35 + i) * 2;
+        ctx.fillStyle = '#09090b';
+        ctx.beginPath();
+        ctx.arc(ox, oy, 7 - i * 0.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = i % 2 === 0 ? '#6b21a8' : '#312e81';
+        ctx.beginPath();
+        ctx.arc(ox + 1, oy - 1, 4.5 - i * 0.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#f43f5e';
+        ctx.fillRect(ox + 1, oy - 2, 2, 2);
+      }
+      ctx.restore();
+      return true;
+    }
+
+    case 'centipedeTrap': {
+      ctx.save();
+      ctx.translate(rx, ry);
+      for (let i = 0; i < 5; i++) {
+        const ox = (i - 2) * 7;
+        const h = 14 + Math.sin(t * 0.35 + i * 1.1) * 10;
+        ctx.strokeStyle = '#09090b';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(ox, 12);
+        ctx.lineTo(ox + (i % 2 === 0 ? 4 : -4), -h);
+        ctx.stroke();
+        ctx.strokeStyle = i % 2 === 0 ? '#9333ea' : '#581c87';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+        ctx.fillStyle = '#fde047';
+        ctx.fillRect(ox - 1, -h - 2, 2, 2);
+      }
+      ctx.restore();
+      return true;
+    }
+
+    case 'gravityCrush': {
+      ctx.save();
+      ctx.translate(rx, ry);
+      const r = 34 + Math.sin(t * 0.3) * 8;
+      ctx.strokeStyle = 'rgba(192, 132, 252, 0.85)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r, r * 0.42, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = '#581c87';
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 0.7, r * 0.28, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(126, 34, 206, 0.28)';
+      ctx.fill();
+      ctx.restore();
+      return true;
+    }
+
+    case 'ganeshaStomp': {
+      ctx.save();
+      ctx.translate(rx, ry);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = '#e879f9';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 26 + p.frame * 1.4, 9 + p.frame * 0.35, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.restore();
+      return true;
+    }
+
+    case 'cursedBarrage': {
+      ctx.save();
+      ctx.translate(rx, ry);
+      ctx.scale(dir, 1);
+      ctx.fillStyle = '#09090b';
+      ctx.beginPath();
+      ctx.arc(0, 0, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#a855f7';
+      ctx.beginPath();
+      ctx.arc(1, 0, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#f5d0fe';
+      ctx.fillRect(1, -1.5, 2.5, 2);
+      ctx.restore();
+      return true;
+    }
+
+    case 'maximumUzumaki': {
+      // Giant black spiral orb + screen-wide dark crimson-purple Uzumaki beam!
+      ctx.save();
+      ctx.translate(rx, ry);
+      ctx.scale(dir, 1);
+      // Swirling spiral core
+      ctx.fillStyle = '#09090b';
+      ctx.beginPath();
+      ctx.arc(0, 0, 24, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#dc2626';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      for (let a = 0; a < Math.PI * 5; a += 0.35) {
+        const rr = a * 1.45;
+        const sx = Math.cos(a + t * 0.25) * rr;
+        const sy = Math.sin(a + t * 0.25) * rr;
+        if (a === 0) ctx.moveTo(sx, sy);
+        else ctx.lineTo(sx, sy);
+      }
+      ctx.stroke();
+      // Massive piercing Uzumaki beam trail
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = 'rgba(220, 38, 38, 0.55)';
+      ctx.fillRect(-60, -14, 150, 28);
+      ctx.fillStyle = '#f5d0fe';
+      ctx.fillRect(-50, -5, 136, 10);
+      ctx.restore();
+      return true;
+    }
+
+    case 'miniUzumaki': {
+      ctx.save();
+      ctx.translate(rx, ry);
+      ctx.scale(dir, 1);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = '#09090b';
+      ctx.beginPath();
+      ctx.arc(0, 0, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#e11d48';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, 0, 13, -1.2, 1.2);
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(3, 0, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      return true;
+    }
+
+    case 'barrierShatter': {
+      // Shattering geometric barrier shards radiating outward!
+      ctx.save();
+      ctx.translate(rx, ry);
+      const rad = 22 + p.frame * 3.8;
+      ctx.strokeStyle = '#f43f5e';
+      ctx.lineWidth = 4.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, rad, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = '#e9d5ff';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 8; i++) {
+        const ang = (i * Math.PI * 2) / 8 + t * 0.04;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(ang) * (rad * 0.65), Math.sin(ang) * (rad * 0.65));
+        ctx.lineTo(Math.cos(ang) * (rad * 1.15), Math.sin(ang) * (rad * 1.15));
+        ctx.stroke();
+      }
+      ctx.restore();
+      return true;
+    }
+
+    case 'jogoFireBlast': {
+      ctx.save();
+      ctx.translate(rx, ry);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = '#ea580c';
+      ctx.beginPath();
+      ctx.arc(0, 0, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.arc(0, 0, 7.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(2, 0, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      return true;
+    }
+
+    case 'jogoMeteor': {
+      ctx.save();
+      ctx.translate(rx, ry);
+      ctx.fillStyle = '#292524';
+      ctx.beginPath();
+      ctx.arc(0, 0, 20, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#f97316';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.arc(-4, -3, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(234,88,12,0.55)';
+      ctx.beginPath();
+      ctx.moveTo(-16, -8);
+      ctx.lineTo(-4, -38);
+      ctx.lineTo(14, -10);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      return true;
+    }
+
+    case 'hanamiRoots': {
+      ctx.save();
+      ctx.translate(rx, ry);
+      for (let i = -2; i <= 2; i++) {
+        const ox = i * 6;
+        const h = 24 + (2 - Math.abs(i)) * 10;
+        ctx.strokeStyle = '#3f2e1d';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(ox, 10);
+        ctx.lineTo(ox + i * 2, -h);
+        ctx.stroke();
+        ctx.strokeStyle = '#22c55e';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+      ctx.restore();
+      return true;
+    }
+
+    case 'mahitoBladeDash': {
+      ctx.save();
+      ctx.translate(rx, ry);
+      ctx.scale(dir, 1);
+      ctx.strokeStyle = '#a855f7';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(-8, 0, 24, -0.95, 0.95);
+      ctx.stroke();
+      ctx.strokeStyle = '#f8fafc';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.restore();
+      return true;
+    }
+
+    case 'mahitoBodyRepel': {
+      // Surging wave of transfigured souls & elongated claws rushing forward!
+      ctx.save();
+      ctx.translate(rx, ry);
+      ctx.scale(dir, 1);
+      // Dark violet energy wake
+      ctx.fillStyle = 'rgba(88, 28, 135, 0.58)';
+      ctx.beginPath();
+      ctx.ellipse(-8, 0, 34, 20, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Jagged claw tendrils trailing behind
+      ctx.strokeStyle = '#e879f9';
+      ctx.lineWidth = 3;
+      for (let i = -2; i <= 2; i++) {
+        const yOff = i * 7;
+        const wave = Math.sin(t * 0.45 + i * 1.4) * 5;
+        ctx.beginPath();
+        ctx.moveTo(-34, yOff);
+        ctx.quadraticCurveTo(-12, yOff + wave, 18 - Math.abs(i) * 4, yOff * 0.65);
+        ctx.stroke();
+      }
+      // Distorted glowing transfigured soul masks
+      for (let s = 0; s < 3; s++) {
+        const sx = 12 - s * 16;
+        const sy = (s === 1 ? -9 : s === 2 ? 9 : 0) + Math.sin(t * 0.3 + s) * 2.5;
+        ctx.fillStyle = s === 0 ? '#fdf4ff' : '#d8b4fe';
+        ctx.beginPath();
+        ctx.arc(sx, sy, s === 0 ? 11 : 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#0f0618';
+        ctx.fillRect(sx - 4, sy - 3, 2.5, 3);
+        ctx.fillRect(sx + 1.5, sy - 3, 2.5, 3);
+        ctx.fillRect(sx - 3, sy + 2.5, 6, 3.5);
+      }
+      // Bright leading soul-shock arc
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = '#f5d0fe';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(8, 0, 22, -0.95, 0.95);
+      ctx.stroke();
+      ctx.restore();
+      return true;
+    }
+
+    case 'juubiLightningBeam': {
+      // Ten-Tails Madara's sweeping Yin-Release purple-white lightning beam!
+      ctx.save();
+      ctx.translate(rx, ry);
+      ctx.scale(dir, 1);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = '#9333ea';
+      ctx.lineWidth = 16;
+      ctx.beginPath();
+      ctx.moveTo(-120, 0);
+      ctx.lineTo(120, 0);
+      ctx.stroke();
+      ctx.strokeStyle = '#f5d0fe';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(-120, 0);
+      for (let x = -100; x <= 120; x += 22) {
+        ctx.lineTo(x, ((Math.sin(t * 0.9 + x * 0.25) > 0 ? 1 : -1) * 9));
+      }
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(118, 0, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      return true;
+    }
+
+    case 'susanooPurpleSlash': {
+      // Giant purple Susanoo-Cloaked Kurama sword crescent!
+      ctx.save();
+      ctx.translate(rx, ry);
+      ctx.scale(dir, 1);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = '#7e22ce';
+      ctx.lineWidth = 14;
+      ctx.beginPath();
+      ctx.arc(-18, 0, 42, -1.1, 1.1);
+      ctx.stroke();
+      ctx.strokeStyle = '#e879f9';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(-15, 0, 40, -1.0, 1.0);
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+      return true;
+    }
+
+    case 'ashBone': {
+      // Kaguya's All-Killing Ash Bone spear — deadly crumbling grey-white bone spike!
+      ctx.save();
+      ctx.translate(rx, ry);
+      ctx.scale(dir, 1);
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(-16, -3.5, 28, 7);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.beginPath();
+      ctx.moveTo(-18, -5);
+      ctx.lineTo(22, 0);
+      ctx.lineTo(-18, 5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(-10, -1.8, 22, 2.2);
+      // Crumbling ash trail
+      ctx.fillStyle = '#64748b';
+      for (let i = 0; i < 4; i++) {
+        ctx.fillRect(-24 - i * 6, Math.sin(t * 0.4 + i) * 5, 3, 3);
+      }
+      ctx.restore();
+      return true;
+    }
+
+    case 'byakuganPulse': {
+      // Expanding translucent pearl-white & lavender chakra shockwave ring!
+      const prog = 1 - p.life / Math.max(1, p.maxLife);
+      const rad = 20 + prog * 68;
+      ctx.save();
+      ctx.translate(rx, ry);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = `rgba(233, 213, 255, ${1 - prog * 0.65})`;
+      ctx.lineWidth = 9 - prog * 4;
+      ctx.beginPath();
+      ctx.arc(0, 0, rad, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, rad * 0.72, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      return true;
+    }
+
+    case 'hairNeedle': {
+      // Hardened white Kaguya hair needle volley!
+      ctx.save();
+      ctx.translate(rx, ry);
+      const ang = Math.atan2(p.vy, p.vx || dir);
+      ctx.rotate(ang);
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(-12, -2, 20, 4);
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(-10, -2.5);
+      ctx.lineTo(14, 0);
+      ctx.lineTo(-10, 2.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      return true;
+    }
+
+    case 'vacuumFists': {
+      // Eighty Gods Vacuum Attack: massive glowing violet-white chakra fist!
+      ctx.save();
+      ctx.translate(rx, ry);
+      ctx.scale(dir, 1);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = 'rgba(244, 63, 94, 0.42)';
+      ctx.beginPath();
+      ctx.ellipse(-4, 0, 28, 18, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#e9d5ff';
+      ctx.beginPath();
+      ctx.roundRect(-14, -13, 30, 26, 7);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.roundRect(-8, -9, 18, 18, 5);
+      ctx.fill();
+      // Knuckle lines
+      ctx.strokeStyle = '#581c87';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(8, -11); ctx.lineTo(8, 11);
+      ctx.moveTo(12, -5); ctx.lineTo(16, -5);
+      ctx.moveTo(12, 1); ctx.lineTo(16, 1);
+      ctx.moveTo(12, 7); ctx.lineTo(16, 7);
+      ctx.stroke();
+      ctx.restore();
+      return true;
+    }
+
+    case 'iceWorldPrison': {
+      // Jagged cyan-white ice crystal spikes erupting from the floor!
+      ctx.save();
+      ctx.translate(rx, ry);
+      for (let i = -3; i <= 3; i++) {
+        const ox = i * 16;
+        const h = 44 + (3 - Math.abs(i)) * 12;
+        ctx.fillStyle = '#0284c7';
+        ctx.beginPath();
+        ctx.moveTo(ox - 8, 22);
+        ctx.lineTo(ox, 22 - h);
+        ctx.lineTo(ox + 8, 22);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#bae6fd';
+        ctx.beginPath();
+        ctx.moveTo(ox - 3, 22);
+        ctx.lineTo(ox, 22 - h + 4);
+        ctx.lineTo(ox + 4, 22);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+      return true;
+    }
+
+    case 'lavaWorldEruption': {
+      // Erupting molten magma pillars tearing upward!
+      ctx.save();
+      ctx.translate(rx, ry);
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = -2; i <= 2; i++) {
+        const ox = i * 24;
+        const h = 58 + ((i + 4) % 3) * 18 + Math.sin(t * 0.6 + i) * 8;
+        ctx.fillStyle = '#dc2626';
+        ctx.fillRect(ox - 9, 26 - h, 18, h);
+        ctx.fillStyle = '#fb923c';
+        ctx.fillRect(ox - 5, 26 - h + 4, 10, h - 4);
+        ctx.fillStyle = '#fef08a';
+        ctx.fillRect(ox - 2, 26 - h + 10, 4, h - 10);
+      }
+      ctx.restore();
+      return true;
+    }
+
+    case 'kaguyaGravityCrush': {
+      // Heavy purple gravity field pinning enemies to the floor!
+      ctx.save();
+      ctx.translate(rx, ry);
+      ctx.strokeStyle = 'rgba(192, 132, 252, 0.72)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.ellipse(0, 12, 110, 20, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      for (let i = -4; i <= 4; i++) {
+        const ax = i * 24;
+        ctx.strokeStyle = '#a855f7';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(ax, -70 + ((t * 4 + i * 11) % 60));
+        ctx.lineTo(ax, -50 + ((t * 4 + i * 11) % 60));
+        ctx.stroke();
+      }
+      ctx.restore();
+      return true;
+    }
+
+    case 'godTreeRoots': {
+      // Colossal wooden God Tree roots crushing from both sides of the arena!
+      ctx.save();
+      ctx.translate(rx, ry);
+      for (const side of [-1, 1]) {
+        ctx.strokeStyle = '#365314';
+        ctx.lineWidth = 14;
+        ctx.beginPath();
+        ctx.moveTo(side * 190, 24);
+        ctx.quadraticCurveTo(side * 85, -36 + Math.sin(t * 0.25) * 8, side * 12, 4);
+        ctx.stroke();
+        ctx.strokeStyle = '#84cc16';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.moveTo(side * 186, 20);
+        ctx.quadraticCurveTo(side * 85, -30 + Math.sin(t * 0.25) * 8, side * 14, 2);
+        ctx.stroke();
+      }
+      // Drained green chakra orbs
+      ctx.fillStyle = '#bef264';
+      for (let i = 0; i < 6; i++) {
+        const ang = t * 0.2 + i * 1.04;
+        ctx.beginPath();
+        ctx.arc(Math.cos(ang) * 44, Math.sin(ang) * 18, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+      return true;
+    }
+
+    case 'expansiveTso': {
+      // Colossal black-and-red expanding Truth-Seeking Orb!
+      const prog = Math.min(1, 1 - p.life / Math.max(1, p.maxLife));
+      const rad = Math.max(24, Math.min(138, 28 + prog * 110));
+      ctx.save();
+      ctx.translate(rx, ry);
+      // Swirling red halo
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = 'rgba(220, 38, 38, 0.42)';
+      ctx.beginPath();
+      ctx.arc(0, 0, rad + 12 + Math.sin(t * 0.35) * 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalCompositeOperation = 'source-over';
+      // Abyssal pitch-black core sphere
+      ctx.fillStyle = '#09090b';
+      ctx.beginPath();
+      ctx.arc(0, 0, rad, 0, Math.PI * 2);
+      ctx.fill();
+      // Jagged crimson-white inner energy arcs
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, 0, rad - 3, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = '#fecaca';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 4; i++) {
+        const a = t * 0.14 + (i * Math.PI) / 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, rad * 0.72, a, a + 0.85);
+        ctx.stroke();
+      }
       ctx.restore();
       return true;
     }

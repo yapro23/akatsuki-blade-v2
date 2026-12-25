@@ -458,6 +458,8 @@ const BODY_PROFILES: Record<FighterId, BodyProfile> = {
   rengoku:  { shoulderW: 10.0, waistW: 6.2, torsoH: 13.6, armR: 3.8, legR: 4.7, hipY: -23, jawW: 6.4, neckW: 3.2, stance: 'swordsman', baggyLegs: true },
   escanor:  { shoulderW: 12.4, waistW: 7.4, torsoH: 15.8, armR: 4.8, legR: 5.4, hipY: -25, jawW: 7.0, neckW: 3.9, stance: 'heavy' },
   mahoraga: { shoulderW: 12.0, waistW: 7.0, torsoH: 15.0, armR: 4.6, legR: 5.2, hipY: -25, jawW: 6.8, neckW: 3.8, stance: 'heavy' },
+  kenjaku:  { shoulderW: 9.8,  waistW: 5.8, torsoH: 14.0, armR: 3.6, legR: 4.6, hipY: -24, jawW: 6.0, neckW: 3.0, stance: 'aloof', baggyLegs: true },
+  kaguya:   { shoulderW: 8.6,  waistW: 5.0, torsoH: 14.2, armR: 2.9, legR: 4.0, hipY: -24, jawW: 5.2, neckW: 2.5, stance: 'aloof', baggyLegs: true },
 };
 
 function getBodyProfile(id: FighterId): BodyProfile {
@@ -927,8 +929,8 @@ function computePose(config: FighterConfig, state: FighterState, frame: number):
   }
 }
 
-function getActiveForm(config: FighterConfig, formLevel: 0 | 1 | 2) {
-  return formLevel === 2 ? config.form2 : formLevel === 1 ? config.form1 : null;
+function getActiveForm(config: FighterConfig, formLevel: 0 | 1 | 2 | 3) {
+  return formLevel >= 2 ? config.form2 : formLevel === 1 ? config.form1 : null;
 }
 
 function drawHeadAndHair(
@@ -936,8 +938,9 @@ function drawHeadAndHair(
   config: FighterConfig,
   hx: number,
   hy: number,
-  formLevel: 0 | 1 | 2,
-  eyeGlint?: boolean
+  formLevel: 0 | 1 | 2 | 3,
+  eyeGlint?: boolean,
+  isKlm?: boolean
 ) {
   const id = config.id;
   const p = config.palette;
@@ -945,17 +948,19 @@ function drawHeadAndHair(
   const activeForm = getActiveForm(config, formLevel);
   const cx = Math.round(hx);
   const cy = Math.round(hy);
-  const hairMain = activeForm ? activeForm.hairColor : p.hair;
-  const hairHi = activeForm ? activeForm.hairHighlight : p.hairHighlight;
-  const hairDark = shadeHex(hairMain, 0.58);
-  const eyeCol = activeForm ? activeForm.eyeColor : p.eye;
+  const hairMain = isKlm ? '#fef08a' : activeForm ? activeForm.hairColor : p.hair;
+  const hairHi = isKlm ? '#ffffff' : activeForm ? activeForm.hairHighlight : p.hairHighlight;
+  const hairDark = isKlm ? '#d97706' : shadeHex(hairMain, 0.58);
+  const eyeCol = isKlm ? '#ef4444' : activeForm ? activeForm.eyeColor : p.eye;
+  const skinBase = isKlm ? '#facc15' : p.skin;
+  const skinShade = isKlm ? '#d97706' : p.skinShadow;
   const jw = bp.jawW;
   const nw = bp.neckW;
   const jawDrop = bp.stance === 'heavy' ? 6.5 : 5.8;
 
   // Sculpted neck with throat shadow & collar edge scaled to BodyProfile
-  drawQuadPx(ctx, cx - nw, cy + 3, cx + nw, cy + 3, cx + nw + 1, cy + 10.5, cx - nw - 1, cy + 10.5, p.skinShadow);
-  drawTriPx(ctx, cx - 0.5, cy + 5, cx + nw, cy + 4, cx + nw, cy + 9.5, p.skin);
+  drawQuadPx(ctx, cx - nw, cy + 3, cx + nw, cy + 3, cx + nw + 1, cy + 10.5, cx - nw - 1, cy + 10.5, skinShade);
+  drawTriPx(ctx, cx - 0.5, cy + 5, cx + nw, cy + 4, cx + nw, cy + 9.5, skinBase);
   if (bp.stance === 'heavy' || id === 'toji' || id === 'sukuna' || id === 'goku') {
     // Defined sternocleidomastoid muscle line
     drawLinePixels(ctx, cx + nw - 1, cy + 4, cx + 1, cy + 9, 1, p.skinShadow);
@@ -986,25 +991,25 @@ function drawHeadAndHair(
   }
 
   // Sculpted anime face profile (varied jaw width & chin sharpness per character!)
-  drawQuadPx(ctx, cx - jw, cy - 7, cx + jw, cy - 7, cx + jw + 0.8, cy + 1, cx - jw, cy + 2, p.skin);
+  drawQuadPx(ctx, cx - jw, cy - 7, cx + jw, cy - 7, cx + jw + 0.8, cy + 1, cx - jw, cy + 2, skinBase);
   if (bp.stance === 'heavy' || id === 'escanor' || id === 'toji') {
     // Chiseled squared heroic/titan jaw
-    drawQuadPx(ctx, cx - jw, cy + 1, cx + jw + 0.6, cy + 1, cx + jw * 0.62, cy + jawDrop, cx - jw * 0.45, cy + jawDrop, p.skin);
-    drawQuadPx(ctx, cx - jw, cy + 1, cx - 1, cy + 1, cx - 1.5, cy + jawDrop, cx - jw * 0.45, cy + jawDrop, p.skinShadow);
+    drawQuadPx(ctx, cx - jw, cy + 1, cx + jw + 0.6, cy + 1, cx + jw * 0.62, cy + jawDrop, cx - jw * 0.45, cy + jawDrop, skinBase);
+    drawQuadPx(ctx, cx - jw, cy + 1, cx - 1, cy + 1, cx - 1.5, cy + jawDrop, cx - jw * 0.45, cy + jawDrop, skinShade);
   } else {
-    drawTriPx(ctx, cx - jw, cy + 2, cx + jw + 0.8, cy + 1, cx + 3.2, cy + jawDrop, p.skin);
-    drawTriPx(ctx, cx - jw, cy + 2, cx + 3.2, cy + jawDrop, cx - 3.2, cy + jawDrop, p.skinShadow);
+    drawTriPx(ctx, cx - jw, cy + 2, cx + jw + 0.8, cy + 1, cx + 3.2, cy + jawDrop, skinBase);
+    drawTriPx(ctx, cx - jw, cy + 2, cx + 3.2, cy + jawDrop, cx - 3.2, cy + jawDrop, skinShade);
   }
 
   // Crisp nose protrusion facing right
-  drawTriPx(ctx, cx + jw - 0.2, cy - 1.5, cx + jw + 2.2, cy + 1, cx + jw - 0.2, cy + 2.2, p.skin);
-  px(ctx, cx + jw - 0.4, cy + 2, 1.4, 1, p.skinShadow);
+  drawTriPx(ctx, cx + jw - 0.2, cy - 1.5, cx + jw + 2.2, cy + 1, cx + jw - 0.2, cy + 2.2, skinBase);
+  px(ctx, cx + jw - 0.4, cy + 2, 1.4, 1, skinShade);
   // Cheek & forehead cast shadow under hair/brow
-  drawQuadPx(ctx, cx - jw, cy - 7, cx - 1.8, cy - 7, cx - 2.6, cy + 4.8, cx - jw, cy + 2, p.skinShadow);
-  px(ctx, cx - jw + 0.5, cy - 7, jw * 2 - 1, 2, p.skinShadow);
+  drawQuadPx(ctx, cx - jw, cy - 7, cx - 1.8, cy - 7, cx - 2.6, cy + 4.8, cx - jw, cy + 2, skinShade);
+  px(ctx, cx - jw + 0.5, cy - 7, jw * 2 - 1, 2, skinShade);
   // Sculpted ear detail + Zoro's golden 3-drop earrings
-  px(ctx, cx - jw, cy - 2, 3, 4, p.skin);
-  px(ctx, cx - jw + 1, cy - 1, 1, 2, p.skinShadow);
+  px(ctx, cx - jw, cy - 2, 3, 4, skinBase);
+  px(ctx, cx - jw + 1, cy - 1, 1, 2, skinShade);
   if (id === 'zoro') {
     px(ctx, cx - jw + 1, cy + 2, 1, 3, '#facc15');
     px(ctx, cx - jw + 1, cy + 5, 1, 1, '#fef08a');
@@ -1048,8 +1053,15 @@ function drawHeadAndHair(
     drawLinePixels(ctx, cx + 4.8, cy + 2.5, cx + 5.8, cy + 4.5, 1.1, '#9a3412');
   }
   if (id === 'naruto') {
-    px(ctx, cx + 0.8, cy + 0.8, 3.2, 1, '#b45309');
-    px(ctx, cx + 0.8, cy + 2.5, 3.2, 1, '#b45309');
+    if (isKlm) {
+      // Bold thick black Kurama whisker seal marks!
+      drawLinePixels(ctx, cx + 0.2, cy + 0.4, cx + 4.8, cy + 0.2, 1.4, '#09090b');
+      drawLinePixels(ctx, cx + 0.2, cy + 2.1, cx + 4.8, cy + 2.0, 1.4, '#09090b');
+      drawLinePixels(ctx, cx + 0.4, cy + 3.7, cx + 4.2, cy + 3.8, 1.2, '#09090b');
+    } else {
+      px(ctx, cx + 0.8, cy + 0.8, 3.2, 1, '#b45309');
+      px(ctx, cx + 0.8, cy + 2.5, 3.2, 1, '#b45309');
+    }
   }
   if (id === 'itachi') {
     drawLinePixels(ctx, cx + 2, cy + 0.5, cx + 1, cy + 4, 1.1, '#3f3f46');
@@ -1121,7 +1133,14 @@ function drawHeadAndHair(
     const browSlope = id === 'rengoku' || id === 'broly' || id === 'vegeta' || id === 'sukuna' ? 1.8 : 1;
     drawAnimeEyePx(ctx, cx + 1, cy - 2, 5.2, eyeH, iris, p.outline, id === 'rengoku' ? '#b91c1c' : hairDark, browSlope, true, glow);
 
-    if (id === 'rengoku') {
+    if (isKlm) {
+      // Fierce glowing golden-crimson Kurama slit eye with dark eyeliner ring!
+      px(ctx, cx + 0.6, cy - 3.6, 5.8, 3.2, '#09090b');
+      px(ctx, cx + 1.2, cy - 3.0, 4.6, 2.0, '#fef08a');
+      px(ctx, cx + 2.9, cy - 3.3, 1.3, 2.6, '#dc2626');
+      px(ctx, cx + 3.3, cy - 2.6, 0.7, 1.2, '#09090b');
+      drawLinePixels(ctx, cx + 0.5, cy - 4.0, cx + 6.4, cy - 3.0, 1.2, '#09090b');
+    } else if (id === 'rengoku') {
       // Iconic thick forked flame eyebrow
       drawLinePixels(ctx, cx + 0.5, cy - 4.5, cx + 6.5, cy - 3.2, 1.5, '#09090b');
     } else if (id === 'gojo' && formLevel >= 1) {
@@ -1165,15 +1184,36 @@ function drawHeadAndHair(
     drawSpikeLock(ctx, cx + 3, cy - 7, cx + 11, cy - 10, 3.6, hairMain, '#fda4af');
     drawSpikeLock(ctx, cx - 4, cy - 5, cx - 12, cy - 3, 3.2, hairDark, hairMain);
   } else if (id === 'naruto') {
-    drawFilledCirclePx(ctx, cx, cy - 8, 6.6, hairDark);
-    drawSpikeLock(ctx, cx - 3, cy - 9, cx - 15, cy - 15, 4.2, hairMain, hairHi, hairDark);
-    drawSpikeLock(ctx, cx, cy - 10, cx - 4, cy - 20, 4.6, hairMain, hairHi, hairDark);
-    drawSpikeLock(ctx, cx + 2, cy - 9, cx + 9, cy - 16, 4.2, hairMain, hairHi);
-    drawSpikeLock(ctx, cx + 4, cy - 6, cx + 11, cy - 9, 3.2, hairMain, hairHi);
-    drawQuadPx(ctx, cx - 7, cy - 7, cx + 7, cy - 6, cx + 7, cy - 3, cx - 7, cy - 4, '#1e293b');
-    px(ctx, cx + 1, cy - 6, 6, 3, '#e2e8f0');
-    px(ctx, cx + 2, cy - 5, 3, 1, '#64748b');
-    px(ctx, cx + 5, cy - 6, 1, 1, '#ffffff');
+    if (isKlm) {
+      // Sculpted radiant KLM golden flame hair + sharp chakra fox-ear horns!
+      drawFilledCirclePx(ctx, cx, cy - 8, 7.2, '#f59e0b');
+      drawFilledCirclePx(ctx, cx + 1, cy - 9, 5.6, '#fde047');
+      // Tall blazing fox-ear chakra horns swept back & up (iconic KLM silhouette!)
+      drawSpikeLock(ctx, cx - 5, cy - 8, cx - 15, cy - 26, 4.8, '#facc15', '#ffffff', '#b45309');
+      drawSpikeLock(ctx, cx - 4, cy - 9, cx - 12, cy - 23, 2.4, '#09090b', '#fef08a');
+      drawSpikeLock(ctx, cx + 2, cy - 9, cx + 7, cy - 27, 4.8, '#facc15', '#ffffff', '#b45309');
+      drawSpikeLock(ctx, cx + 3, cy - 10, cx + 6, cy - 23, 2.2, '#09090b', '#fef08a');
+      // Sweeping golden flame spikes around crown
+      drawSpikeLock(ctx, cx - 4, cy - 8, cx - 19, cy - 14, 4.5, '#f59e0b', '#fef9c3', '#b45309');
+      drawSpikeLock(ctx, cx - 2, cy - 10, cx - 7, cy - 21, 4.4, '#fde047', '#ffffff', '#d97706');
+      drawSpikeLock(ctx, cx + 3, cy - 7, cx + 14, cy - 12, 3.6, '#fde047', '#ffffff');
+      drawSpikeLock(ctx, cx + 4, cy - 5, cx + 10, cy - 2, 2.4, '#facc15', '#ffffff');
+      // Glowing dark-gold chakra headband with crisp white-gold plate & black seal
+      drawQuadPx(ctx, cx - 7, cy - 7.5, cx + 7.2, cy - 6.5, cx + 7.2, cy - 3.2, cx - 7, cy - 4.2, '#09090b');
+      px(ctx, cx + 0.5, cy - 6.2, 6.2, 2.8, '#fde047');
+      px(ctx, cx + 1.8, cy - 5.4, 3.6, 1.2, '#09090b');
+      px(ctx, cx + 5.2, cy - 6.0, 1.2, 1.2, '#ffffff');
+    } else {
+      drawFilledCirclePx(ctx, cx, cy - 8, 6.6, hairDark);
+      drawSpikeLock(ctx, cx - 3, cy - 9, cx - 15, cy - 15, 4.2, hairMain, hairHi, hairDark);
+      drawSpikeLock(ctx, cx, cy - 10, cx - 4, cy - 20, 4.6, hairMain, hairHi, hairDark);
+      drawSpikeLock(ctx, cx + 2, cy - 9, cx + 9, cy - 16, 4.2, hairMain, hairHi);
+      drawSpikeLock(ctx, cx + 4, cy - 6, cx + 11, cy - 9, 3.2, hairMain, hairHi);
+      drawQuadPx(ctx, cx - 7, cy - 7, cx + 7, cy - 6, cx + 7, cy - 3, cx - 7, cy - 4, '#1e293b');
+      px(ctx, cx + 1, cy - 6, 6, 3, '#e2e8f0');
+      px(ctx, cx + 2, cy - 5, 3, 1, '#64748b');
+      px(ctx, cx + 5, cy - 6, 1, 1, '#ffffff');
+    }
   } else if (id === 'luffy') {
     if (formLevel === 2) {
       drawFilledCirclePx(ctx, cx - 1, cy - 9, 8.2, hairMain);
@@ -1313,6 +1353,61 @@ function drawHeadAndHair(
     drawLinePixels(ctx, cx - 1, cy + 2.2, cx + 6.5, cy + 2.2, 2.4, '#b45309');
     drawLinePixels(ctx, cx + 0.5, cy + 1.8, cx + 6, cy + 1.4, 1.3, '#facc15');
     drawLinePixels(ctx, cx + 6, cy + 2, cx + 8, cy + 1, 1.2, '#fde047');
+  } else if (id === 'kenjaku') {
+    // Long black Buddhist monk hair in signature half-bun + flowing back tails
+    drawFilledCirclePx(ctx, cx - 1, cy - 8.5, 7.6, '#09090b');
+    drawSpikeLock(ctx, cx - 5, cy - 11, cx - 13, cy - 3, 4.4, '#09090b', '#312e81');
+    drawSpikeLock(ctx, cx - 6, cy - 7, cx - 14, cy + 6, 3.8, '#09090b', '#1e1b4b');
+    drawFilledCirclePx(ctx, cx - 7, cy - 12.5, 3.2, '#09090b'); // Half-bun knot
+    drawSpikeLock(ctx, cx + 2, cy - 10, cx + 8, cy - 3.5, 2.8, '#09090b', '#312e81');
+    // Signature horizontal forehead stitches!
+    if (formLevel >= 2) {
+      // Final Form (Womb Profusion): Skull cap popped open slightly showing pink brain!
+      drawQuadPx(ctx, cx - 6.5, cy - 14.5, cx + 6.5, cy - 14.5, cx + 6.5, cy - 10.5, cx - 6.5, cy - 10.5, '#09090b');
+      // Exposed pink brain glowing faintly between popped skull cap & forehead
+      drawQuadPx(ctx, cx - 5.2, cy - 10.4, cx + 5.2, cy - 10.4, cx + 5.0, cy - 7.4, cx - 5.0, cy - 7.4, '#f472b6');
+      drawLinePixels(ctx, cx - 3.5, cy - 9.2, cx - 1.0, cy - 8.2, 1.0, '#be185d');
+      drawLinePixels(ctx, cx + 0.5, cy - 9.5, cx + 3.5, cy - 8.4, 1.0, '#be185d');
+      // Popped top skull cap edge + crimson-purple stitches
+      drawLinePixels(ctx, cx - 6.5, cy - 10.8, cx + 6.5, cy - 10.8, 1.4, '#e11d48');
+      drawLinePixels(ctx, cx - 6, cy - 6.9, cx + 6, cy - 6.9, 1.3, '#f43f5e');
+      for (let sx = -4.5; sx <= 4.5; sx += 2.25) {
+        drawLinePixels(ctx, cx + sx, cy - 8.2, cx + sx, cy - 5.8, 1.0, '#09090b');
+      }
+    } else if (formLevel === 1) {
+      // Form 1 (Anti-Gravity System): Bright glowing purple forehead stitches!
+      drawLinePixels(ctx, cx - 6.2, cy - 6.4, cx + 6.2, cy - 6.4, 2.0, 'rgba(192,132,252,0.55)');
+      drawLinePixels(ctx, cx - 6, cy - 6.4, cx + 6, cy - 6.4, 1.3, '#c084fc');
+      for (let sx = -4.5; sx <= 4.5; sx += 2.25) {
+        drawLinePixels(ctx, cx + sx, cy - 7.8, cx + sx, cy - 5.0, 1.0, '#f5d0fe');
+      }
+    } else {
+      // Base Form (Pseudo-Geto): Crisp black stitches across forehead
+      drawLinePixels(ctx, cx - 6, cy - 6.4, cx + 6, cy - 6.4, 1.2, '#09090b');
+      for (let sx = -4.5; sx <= 4.5; sx += 2.25) {
+        drawLinePixels(ctx, cx + sx, cy - 7.6, cx + sx, cy - 5.1, 0.9, '#09090b');
+      }
+    }
+  } else if (id === 'kaguya') {
+    // Flowing long snow-white hair sweeping behind her + two curved brown-black Otsutsuki horns!
+    drawFilledCirclePx(ctx, cx - 1, cy - 8.5, 8.2, '#f8fafc');
+    drawSpikeLock(ctx, cx - 4, cy - 10, cx - 17, cy + 4, 5.2, '#e2e8f0', '#ffffff', '#64748b');
+    drawSpikeLock(ctx, cx - 6, cy - 5, cx - 16, cy + 16, 4.6, '#cbd5e1', '#f8fafc', '#475569');
+    drawSpikeLock(ctx, cx + 3, cy - 9, cx + 9, cy - 1, 3.0, '#f1f5f9', '#ffffff');
+    // Signature twin curved rabbit-like horns on crown
+    drawSpikeLock(ctx, cx - 3, cy - 13, cx - 9, cy - 23, 2.6, '#3f2720', '#78350f', '#09090b');
+    drawSpikeLock(ctx, cx + 2, cy - 13, cx + 8, cy - 23, 2.6, '#3f2720', '#78350f', '#09090b');
+    // Forehead Rinne Sharingan third eye!
+    if (formLevel >= 1) {
+      drawFilledCirclePx(ctx, cx + 1.5, cy - 7.8, 2.5, '#09090b');
+      drawFilledCirclePx(ctx, cx + 1.5, cy - 7.8, 1.9, '#ef4444');
+      px(ctx, cx + 1, cy - 8.2, 1.1, 1.1, '#09090b');
+    } else {
+      drawLinePixels(ctx, cx + 0.5, cy - 7.6, cx + 3, cy - 7.6, 1.2, '#4c1d95');
+    }
+    // Pale Byakugan eyes (red in Form 2!)
+    px(ctx, cx + 0.2, cy - 3.6, 2.6, 1.6, formLevel >= 2 ? '#ef4444' : '#e9d5ff');
+    px(ctx, cx + 4.0, cy - 3.6, 2.2, 1.6, formLevel >= 2 ? '#ef4444' : '#e9d5ff');
   }
 }
 
@@ -1322,7 +1417,7 @@ function drawWeapon(
   hx: number,
   hy: number,
   pose: Pose,
-  formLevel: 0 | 1 | 2,
+  formLevel: 0 | 1 | 2 | 3,
   backHandX?: number,
   backHandY?: number,
   headX?: number,
@@ -1523,11 +1618,13 @@ function drawFighterPoseToBuffer(
   config: FighterConfig,
   state: FighterState,
   frame: number,
-  formLevel: 0 | 1 | 2
+  formLevel: 0 | 1 | 2 | 3,
+  isKlm = false
 ) {
   ctx.clearRect(0, 0, BUF_W, BUF_H);
   const id = config.id;
   const p = config.palette;
+  const klmOn = isKlm && id === 'naruto';
   const bp = getBodyProfile(id);
   const pose = computePose(config, state, frame);
   const activeForm = getActiveForm(config, formLevel);
@@ -1561,16 +1658,17 @@ function drawFighterPoseToBuffer(
   const [fKneeX, fKneeY] = solveJoint(hipX + 3, hipY + 1, frontFootX, frontFootY - 4, 4.5, -1.5);
 
   const bareArms = Boolean(bp.bareArms);
-  const armBase = bareArms ? p.skin : id === 'vegeta' ? '#1d4ed8' : id === 'saitama' ? '#facc15' : p.primary;
-  const armShadow = bareArms ? p.skinShadow : id === 'vegeta' ? '#1e3a8a' : id === 'saitama' ? '#ca8a04' : p.primaryShadow;
-  const armHi = bareArms ? shadeHex(p.skin, 1.13) : shadeHex(armBase, 1.26);
+  const armBase = klmOn ? '#facc15' : bareArms ? p.skin : id === 'vegeta' ? '#1d4ed8' : id === 'saitama' ? '#facc15' : p.primary;
+  const armShadow = klmOn ? '#d97706' : bareArms ? p.skinShadow : id === 'vegeta' ? '#1e3a8a' : id === 'saitama' ? '#ca8a04' : p.primaryShadow;
+  const armHi = klmOn ? '#fef9c3' : bareArms ? shadeHex(p.skin, 1.13) : shadeHex(armBase, 1.26);
 
-  const legBack = id === 'goku' || id === 'naruto' ? p.primaryShadow : id === 'saitama' ? '#ca8a04' : p.secondaryShadow;
-  const legFront = id === 'goku' || id === 'naruto' ? p.primary : id === 'saitama' ? '#facc15' : p.secondary;
-  const legHi = shadeHex(legFront, 1.28);
+  const legBack = klmOn ? '#d97706' : id === 'goku' || id === 'naruto' ? p.primaryShadow : id === 'saitama' ? '#ca8a04' : p.secondaryShadow;
+  const legFront = klmOn ? '#facc15' : id === 'goku' || id === 'naruto' ? p.primary : id === 'saitama' ? '#facc15' : p.secondary;
+  const legHi = klmOn ? '#fef9c3' : shadeHex(legFront, 1.28);
 
-  // Back billowing cloak / coat tail / haori layer
+  // Back billowing cloak / coat tail / haori layer (includes KLM flaming chakra coat!)
   if (
+    klmOn ||
     id === 'itachi' ||
     id === 'ichigo' ||
     id === 'zoro' ||
@@ -1582,8 +1680,9 @@ function drawFighterPoseToBuffer(
     id === 'jinwoo' ||
     id === 'rengoku'
   ) {
-    const tailCol =
-      id === 'zoro' || id === 'levi'
+    const tailCol = klmOn
+      ? '#f59e0b'
+      : id === 'zoro' || id === 'levi'
         ? '#14532d'
         : id === 'madara'
           ? '#7f1d1d'
@@ -1592,17 +1691,32 @@ function drawFighterPoseToBuffer(
             : id === 'saitama' || id === 'aizen' || id === 'rengoku'
               ? '#f8fafc'
               : '#09090b';
-    const tailLen = id === 'saitama' || id === 'jinwoo' ? 19 : id === 'rengoku' ? 16 : 14;
-    const tailFlare = id === 'saitama' || id === 'jinwoo' ? 21 : 16;
+    const tailLen = klmOn ? 20 : id === 'saitama' || id === 'jinwoo' ? 19 : id === 'rengoku' ? 16 : 14;
+    const tailFlare = klmOn ? 23 : id === 'saitama' || id === 'jinwoo' ? 21 : 16;
     drawQuadPx(
       ctx,
       hipX - ww - 2, hipY - 2,
       hipX + ww, hipY - 2,
-      hipX + 3 + sway * 0.4, hipY + tailLen - 1,
+      hipX + 4 + sway * 0.45, hipY + tailLen - 1,
       hipX - tailFlare + sway, hipY + tailLen,
       tailCol
     );
-    if (id === 'saitama') {
+    if (klmOn) {
+      // KLM flared golden chakra coat with obsidian flame markings & blinding white-gold hem!
+      drawQuadPx(
+        ctx,
+        hipX - ww - 1, hipY,
+        hipX + ww - 1, hipY,
+        hipX + 2 + sway * 0.4, hipY + tailLen - 3,
+        hipX - tailFlare + 3 + sway, hipY + tailLen - 2,
+        '#fde047'
+      );
+      drawLinePixels(ctx, hipX - tailFlare + sway, hipY + tailLen, hipX + 3 + sway * 0.4, hipY + tailLen - 1, 2.2, '#09090b');
+      drawLinePixels(ctx, hipX - 11 + sway * 0.55, hipY + 3, hipX - 18 + sway * 0.9, hipY + tailLen - 2, 1.8, '#09090b');
+      drawLinePixels(ctx, hipX - 3 + sway * 0.4, hipY + 3, hipX - 6 + sway * 0.65, hipY + tailLen - 2, 1.6, '#09090b');
+      drawFilledCirclePx(ctx, hipX - 12 + sway * 0.7, hipY + tailLen - 6, 1.6, '#09090b');
+      drawFilledCirclePx(ctx, hipX - 4 + sway * 0.5, hipY + tailLen - 5, 1.5, '#09090b');
+    } else if (id === 'saitama') {
       drawLinePixels(ctx, hipX - 17 + sway, hipY + tailLen - 3, hipX + 2 + sway * 0.4, hipY + tailLen - 5, 1.6, '#cbd5e1');
     } else if (id === 'tanjiro') {
       px(ctx, hipX - 11 + sway * 0.6, hipY + 5, 4, 4, '#09090b');
@@ -1661,7 +1775,14 @@ function drawFighterPoseToBuffer(
     id === 'goku' || id === 'vegeta' || id === 'saitama' || id === 'escanor',
     id === 'naruto' || id === 'sasuke' || id === 'itachi' ? p.skin : undefined
   );
-  if (id === 'luffy') {
+  if (klmOn) {
+    // Crisp black KLM leg seals anchored to both knees/shins!
+    drawLinePixels(ctx, hipX + ww * 0.3, hipY + 3, fKneeX, fKneeY, 1.5, '#09090b');
+    drawLinePixels(ctx, fKneeX, fKneeY, frontFootX, frontFootY - 5, 1.4, '#09090b');
+    drawLinePixels(ctx, bKneeX, bKneeY, backFootX, backFootY - 5, 1.3, '#09090b');
+    px(ctx, fKneeX - 3, fKneeY - 1, 6, 2, '#09090b');
+    px(ctx, bKneeX - 3, bKneeY - 1, 5, 2, '#09090b');
+  } else if (id === 'luffy') {
     px(ctx, fKneeX - 4, fKneeY - 1, 8, 3, '#f8fafc');
     px(ctx, bKneeX - 3, bKneeY - 1, 7, 3, '#e2e8f0');
   } else if (id === 'rengoku') {
@@ -1710,9 +1831,9 @@ function drawFighterPoseToBuffer(
   }
 
   // Athletic V-taper cel-shaded torso scaled precisely to BodyProfile!
-  const torsoMain = bp.bareTorso ? p.skin : p.primary;
-  const torsoShade = bp.bareTorso ? p.skinShadow : p.primaryShadow;
-  const torsoHi = shadeHex(torsoMain, 1.24);
+  const torsoMain = klmOn ? '#facc15' : bp.bareTorso ? p.skin : p.primary;
+  const torsoShade = klmOn ? '#d97706' : bp.bareTorso ? p.skinShadow : p.primaryShadow;
+  const torsoHi = klmOn ? '#ffffff' : shadeHex(torsoMain, 1.24);
   drawQuadPx(
     ctx,
     shoulderX - sw, shoulderY - 2,
@@ -1868,16 +1989,66 @@ function drawFighterPoseToBuffer(
     drawFilledCirclePx(ctx, shoulderX + sw - 1, shoulderY - 2, 5.2, '#09090b');
     drawFilledCirclePx(ctx, shoulderX + sw - 1, shoulderY - 2, 4.1, '#fde047');
     px(ctx, hipX - ww, hipY - 2, ww * 2 + 1, 3.2, '#dc2626');
-  } else {
-    // Naruto zippered orange-black Hokage/Shippuden jacket
-    drawQuadPx(ctx, shoulderX - sw, shoulderY - 3, shoulderX + sw, shoulderY - 3, shoulderX + sw - 1, shoulderY + 2.5, shoulderX - sw + 1, shoulderY + 2.5, '#0f172a');
-    drawLinePixels(ctx, shoulderX + 1, shoulderY, hipX + 1, hipY, 1.6, '#facc15');
-    px(ctx, shoulderX - sw + 1, shoulderY + 1, 2.5, 2.5, '#ef4444'); // Uzumaki shoulder swirl
+  } else if (id === 'kenjaku') {
+    // Authentic black Buddhist monk robes with draped gold kasaya stole!
+    drawQuadPx(ctx, shoulderX - sw, shoulderY - 4, shoulderX + sw, shoulderY - 4, hipX + ww + 2, hipY + 3, hipX - ww - 2, hipY + 3, '#09090b');
+    drawQuadPx(ctx, shoulderX - sw + 1, shoulderY - 2, shoulderX + sw - 1, shoulderY - 2, hipX + ww + 1, hipY + 2, hipX - ww - 1, hipY + 2, '#18181b');
+    // Flowing diagonal gold stole (kesa) across chest & shoulder
+    const stoleCol = formLevel >= 2 ? '#b91c1c' : '#d97706';
+    const stoleHi = formLevel >= 2 ? '#fca5a5' : '#facc15';
+    drawQuadPx(ctx, shoulderX - sw + 1, shoulderY - 3.5, shoulderX - 1, shoulderY - 3.5, hipX + ww + 0.5, hipY + 1.5, hipX + 1, hipY + 1.5, stoleCol);
+    drawLinePixels(ctx, shoulderX - sw + 2, shoulderY - 3, hipX + ww - 1, hipY + 1, 1.4, stoleHi);
+    // Dark purple anti-gravity collar glow in Form 1 / crimson in Form 2
+    if (formLevel === 1) {
+      drawLinePixels(ctx, shoulderX - 4, shoulderY - 3, shoulderX + 4, shoulderY - 3, 1.6, '#c084fc');
+    } else if (formLevel >= 2) {
+      drawLinePixels(ctx, shoulderX - 4, shoulderY - 3, shoulderX + 4, shoulderY - 3, 1.6, '#f43f5e');
+    }
+    px(ctx, hipX - ww - 1, hipY - 1.5, ww * 2 + 2, 2.5, formLevel >= 2 ? '#991b1b' : '#b45309');
+  } else if (id === 'kaguya') {
+    // Regal flowing white Otsutsuki kimono robe with black high collar & 6 black tomoe markings!
+    drawQuadPx(ctx, shoulderX - sw, shoulderY - 4, shoulderX + sw, shoulderY - 4, hipX + ww + 4, hipY + 9, hipX - ww - 4, hipY + 9, '#cbd5e1');
+    drawQuadPx(ctx, shoulderX - sw + 1, shoulderY - 2, shoulderX + sw - 1, shoulderY - 2, hipX + ww + 3, hipY + 8, hipX - ww - 3, hipY + 8, '#f8fafc');
+    // Black-and-crimson royal sash & collar
+    drawLinePixels(ctx, shoulderX - 4, shoulderY - 3, shoulderX + 4, shoulderY - 3, 2.2, '#09090b');
+    drawLinePixels(ctx, shoulderX - 3, shoulderY - 1, shoulderX + 3, shoulderY - 1, 1.1, formLevel >= 1 ? '#ef4444' : '#7e22ce');
+    // Signature black tomoe beads across chest!
+    for (let ti = -2; ti <= 2; ti++) {
+      drawFilledCirclePx(ctx, shoulderX + ti * 3.0, shoulderY + 3.2 + (2 - Math.abs(ti)) * 0.5, 1.25, '#09090b');
+    }
+    px(ctx, hipX - ww - 2, hipY - 1, ww * 2 + 4, 2.8, formLevel >= 2 ? '#7e22ce' : '#1e1b4b');
+  } else if (id === 'naruto') {
+    if (klmOn) {
+      // Iconic Kurama Link Mode golden-yellow chest + crisp black open-cloak seals & 6 magatama collar!
+      drawQuadPx(ctx, shoulderX - sw, shoulderY - 4, shoulderX + sw, shoulderY - 4, shoulderX + sw - 1, shoulderY + 1, shoulderX - sw + 1, shoulderY + 1, '#09090b');
+      drawLinePixels(ctx, shoulderX - sw + 1, shoulderY - 3, shoulderX + sw - 1, shoulderY - 3, 1.5, '#fde047');
+      // Black seal center zip + diagonal ribcage Kurama markings
+      drawLinePixels(ctx, shoulderX + 1, shoulderY, hipX + 1, hipY, 2.0, '#09090b');
+      drawLinePixels(ctx, shoulderX - sw + 1, shoulderY + 1, shoulderX - 1, shoulderY + 7, 1.8, '#09090b');
+      drawLinePixels(ctx, shoulderX + sw - 1, shoulderY + 1, shoulderX + 2, shoulderY + 7, 1.8, '#09090b');
+      // Center blazing white-gold chest core (Six Paths / Kurama heart glow)
+      drawFilledCirclePx(ctx, shoulderX + 1, shoulderY + 5, 3.0, '#fef9c3');
+      drawFilledCirclePx(ctx, shoulderX + 1, shoulderY + 5, 1.3, '#ffffff');
+      // Iconic 6 black magatama necklace beads across collar!
+      for (let mi = -2; mi <= 2; mi++) {
+        const mx = shoulderX + mi * 3.1;
+        const my = shoulderY + 1.4 + (2 - Math.abs(mi)) * 0.7;
+        drawFilledCirclePx(ctx, mx, my, 1.35, '#09090b');
+      }
+      // Flaming black Uzumaki shoulder seal
+      drawFilledCirclePx(ctx, shoulderX - sw + 1.8, shoulderY + 1.8, 2.1, '#09090b');
+      px(ctx, shoulderX - sw + 1.2, shoulderY + 1.2, 1.2, 1.2, '#fde047');
+    } else {
+      // Classic Naruto zippered orange-black Hokage/Shippuden jacket
+      drawQuadPx(ctx, shoulderX - sw, shoulderY - 3, shoulderX + sw, shoulderY - 3, shoulderX + sw - 1, shoulderY + 2.5, shoulderX - sw + 1, shoulderY + 2.5, '#0f172a');
+      drawLinePixels(ctx, shoulderX + 1, shoulderY, hipX + 1, hipY, 1.6, '#facc15');
+      px(ctx, shoulderX - sw + 1, shoulderY + 1, 2.5, 2.5, '#ef4444'); // Uzumaki shoulder swirl
+    }
   }
 
   // Sculpted waist obi / sash / braided purple rope
-  const obiCol = id === 'sasuke' ? '#7e22ce' : p.scarf;
-  const obiShade = id === 'sasuke' ? '#581c87' : p.scarfShadow;
+  const obiCol = klmOn ? '#09090b' : id === 'sasuke' ? '#7e22ce' : p.scarf;
+  const obiShade = klmOn ? '#b45309' : id === 'sasuke' ? '#581c87' : p.scarfShadow;
   drawQuadPx(ctx, hipX - ww - 1, hipY - 3, hipX + ww + 1, hipY - 3, hipX + ww + 2, hipY + 1, hipX - ww - 2, hipY + 1, obiCol);
   px(ctx, hipX - ww - 1, hipY - 1, ww * 2 + 3, 2, obiShade);
   if (id === 'sasuke') {
@@ -1888,16 +2059,22 @@ function drawFighterPoseToBuffer(
   }
 
   // Sculpted head & layered spiky anime hair
-  drawHeadAndHair(ctx, config, headX, headY, formLevel, pose.eyeGlint);
+  drawHeadAndHair(ctx, config, headX, headY, formLevel, pose.eyeGlint, klmOn);
 
   // Front arm (2-segment shoulder -> elbow -> wrist scaled to BodyProfile!)
   const fArmBase = bp.armR;
   drawTaperedLimbPx(ctx, shoulderX + sw * 0.36, shoulderY + 2, fElbowX, fElbowY, fArmBase, fArmBase * 0.8, armBase, armShadow, armHi);
   drawTaperedLimbPx(ctx, fElbowX, fElbowY, frontHandX, frontHandY, fArmBase * 0.78, fArmBase * 0.62, armBase, armShadow, armHi);
-  drawFilledCirclePx(ctx, frontHandX, frontHandY, id === 'saitama' || bp.stance === 'heavy' ? 3.5 : 2.8, id === 'vegeta' ? '#f8fafc' : id === 'saitama' ? '#dc2626' : p.skin);
-  px(ctx, frontHandX - 1, frontHandY - 2, 2, 1, id === 'vegeta' ? '#ffffff' : id === 'saitama' ? '#fca5a5' : shadeHex(p.skin, 1.14));
+  drawFilledCirclePx(ctx, frontHandX, frontHandY, id === 'saitama' || bp.stance === 'heavy' ? 3.5 : 2.8, klmOn ? '#fef08a' : id === 'vegeta' ? '#f8fafc' : id === 'saitama' ? '#dc2626' : p.skin);
+  px(ctx, frontHandX - 1, frontHandY - 2, 2, 1, klmOn ? '#ffffff' : id === 'vegeta' ? '#ffffff' : id === 'saitama' ? '#fca5a5' : shadeHex(p.skin, 1.14));
 
   // Signature wrist gear
+  if (klmOn) {
+    // Crisp black chakra seal lines along shoulder -> elbow -> wrist!
+    drawLinePixels(ctx, shoulderX + sw * 0.36, shoulderY + 2, fElbowX, fElbowY, 1.3, '#09090b');
+    drawLinePixels(ctx, frontHandX - 3, frontHandY, frontHandX - 1, frontHandY, 3.8, '#09090b');
+    drawLinePixels(ctx, backHandX - 2, backHandY, backHandX, backHandY, 3.2, '#09090b');
+  }
   if (id === 'goku') drawLinePixels(ctx, frontHandX - 3, frontHandY, frontHandX, frontHandY, 4.6, p.secondary);
   if (id === 'yuji') drawLinePixels(ctx, frontHandX - 3, frontHandY, frontHandX, frontHandY, 4.2, '#dc2626');
   if (id === 'sukuna') drawLinePixels(ctx, frontHandX - 2, frontHandY, frontHandX - 1, frontHandY, 4.6, '#09090b');
@@ -2358,6 +2535,63 @@ export function drawFighter(
       px(ctx, sx, sy, 2, 2, i === 0 ? '#fef9c3' : '#facc15');
     }
     ctx.restore();
+  } else if (config.id === 'kenjaku' && state !== 'ko') {
+    if (formLevel >= 2) {
+      // Final Form (Womb Profusion): Dark-red / black aura + swirling cursed spirit vortex!
+      ctx.save();
+      ctx.translate(rx, ry - 26);
+      for (let i = 0; i < 6; i++) {
+        const ang = nowT * 0.14 + (i * Math.PI * 2) / 6;
+        const rOrbit = 22 + Math.sin(nowT * 0.2 + i) * 6;
+        const sx = Math.cos(ang) * rOrbit;
+        const sy = Math.sin(ang) * (rOrbit * 0.48) - 2;
+        drawFilledCirclePx(ctx, sx, sy, 4.2, '#09090b');
+        drawFilledCirclePx(ctx, sx, sy, 2.2, i % 2 === 0 ? '#dc2626' : '#a855f7');
+        drawLinePixels(ctx, sx, sy, Math.cos(ang - 0.5) * (rOrbit + 5), Math.sin(ang - 0.5) * (rOrbit * 0.48), 2, 'rgba(220,38,38,0.55)');
+      }
+      ctx.restore();
+    } else if (formLevel === 1) {
+      // Form 1 (Anti-Gravity System): Dark purple aura + floating debris rocks around feet!
+      ctx.save();
+      ctx.fillStyle = 'rgba(147, 51, 234, 0.20)';
+      ctx.beginPath();
+      ctx.ellipse(rx, GROUND_Y - 2, 28, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      for (let i = 0; i < 5; i++) {
+        const gx = rx + (i - 2) * 11 + Math.sin(nowT * 0.18 + i * 1.4) * 2.5;
+        const gy = GROUND_Y - 5 - ((nowT * 0.65 + i * 9) % 24);
+        px(ctx, gx, gy, 3.5, 3, i % 2 === 0 ? '#27272a' : '#7e22ce');
+        px(ctx, gx, gy, 1.5, 1.2, '#e9d5ff');
+      }
+      ctx.restore();
+    }
+  } else if (config.id === 'kaguya' && state !== 'ko') {
+    // Floating goddess aura + orbiting Truth-Seeking Orbs (Form 2 Ten-Tails Rabbit Goddess!)
+    ctx.save();
+    ctx.translate(rx, ry - 30);
+    if (formLevel >= 2) {
+      // Swirling black-purple cosmic aura & giant chakra tails/arms behind her!
+      drawFilledCirclePx(ctx, 0, 0, 28 + Math.sin(nowT * 0.14) * 4, 'rgba(88, 28, 135, 0.34)');
+      for (let i = 0; i < 6; i++) {
+        const ang = nowT * 0.11 + (i * Math.PI * 2) / 6;
+        const ox = Math.cos(ang) * 26;
+        const oy = Math.sin(ang) * 14 - 2;
+        drawFilledCirclePx(ctx, ox, oy, 3.8, '#09090b');
+        drawFilledCirclePx(ctx, ox, oy, 1.5, '#ef4444');
+      }
+      for (const s of [-1, 1]) {
+        drawLinePixels(ctx, s * 10, 4, s * 32, -16 + Math.sin(nowT * 0.16 + s) * 6, 4.5, '#7e22ce');
+        drawLinePixels(ctx, s * 12, 8, s * 36, 2 + Math.cos(nowT * 0.16 + s) * 6, 4.0, '#f43f5e');
+      }
+    } else if (formLevel === 1) {
+      // Swirling crimson-and-white Amenominaka chakra ring
+      ctx.strokeStyle = 'rgba(244, 63, 94, 0.58)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.ellipse(0, 2, 24, 10, nowT * 0.05, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
   } else if (config.id === 'killua' && state !== 'ko') {
     // Faint electric Godspeed sparks around feet
     ctx.save();
@@ -2377,15 +2611,99 @@ export function drawFighter(
       px(ctx, gx, gy, 3, 3, i % 2 === 0 ? '#3f3f46' : '#a3e635');
     }
     ctx.restore();
-  } else if ((config.id === 'naruto' || config.id === 'madara') && formLevel === 2 && state !== 'ko') {
-    // Orbiting Truth-Seeking Orbs behind Naruto Baryon / Madara Six Paths!
+  } else if ((config.id === 'naruto' || config.id === 'madara') && formLevel >= 2 && state !== 'ko') {
+    // Orbiting Truth-Seeking Orbs behind Naruto Baryon / KLM / Madara Six Paths!
     ctx.save();
-    for (let i = 0; i < 5; i++) {
-      const ang = nowT * 0.7 + (i * Math.PI) / 4 - Math.PI * 0.95;
-      const ox = rx - facing * 4 + Math.cos(ang) * 24;
-      const oy = ry - 34 + Math.sin(ang) * 20;
-      drawFilledCirclePx(ctx, ox, oy, 3.5, '#09090b');
-      px(ctx, ox - 1, oy - 1, 2, 2, config.id === 'madara' ? '#e879f9' : '#fde047');
+    for (let i = 0; i < (fighter.isKlmActive ? 6 : 5); i++) {
+      const ang = nowT * 0.85 + (i * Math.PI) / (fighter.isKlmActive ? 4.5 : 4) - Math.PI * 0.98;
+      const ox = rx - facing * 5 + Math.cos(ang) * (fighter.isKlmActive ? 28 : 24);
+      const oy = ry - 36 + Math.sin(ang) * (fighter.isKlmActive ? 24 : 20);
+      drawFilledCirclePx(ctx, ox, oy, fighter.isKlmActive ? 4.0 : 3.5, '#09090b');
+      px(ctx, ox - 1.2, oy - 1.2, 2.4, 2.4, config.id === 'madara' ? '#e879f9' : '#fef08a');
+    }
+    ctx.restore();
+  }
+
+  // Kurama Link Mode (3rd Final Form) — 5 blazing articulated golden chakra tails & golden seal ring!
+  const klmRender = Boolean(fighter.isKlmActive && config.id === 'naruto' && state !== 'ko');
+  if (klmRender) {
+    const tK = performance.now() * 0.008;
+    ctx.save();
+    // Glowing golden Eight Trigrams ground seal ring
+    ctx.strokeStyle = '#fde047';
+    ctx.globalAlpha = 0.68;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(rx, GROUND_Y - 1, 30 + Math.sin(tK * 2.5) * 4, 5.5, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#09090b';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.ellipse(rx, GROUND_Y - 1, 21, 3.8, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Soft radiant golden chakra aura bloom behind Naruto
+    const kGrad = ctx.createRadialGradient(rx, ry - 30, 5, rx, ry - 30, 46);
+    kGrad.addColorStop(0, 'rgba(254, 249, 195, 0.58)');
+    kGrad.addColorStop(0.5, 'rgba(250, 204, 21, 0.34)');
+    kGrad.addColorStop(1, 'rgba(249, 115, 22, 0)');
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = kGrad;
+    ctx.beginPath();
+    ctx.arc(rx, ry - 30, 46, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 5 dynamic curving Kurama chakra tails fanning behind Naruto!
+    ctx.translate(rx, ry - 22);
+    ctx.scale(facing, 1);
+    for (let ti = 0; ti < 5; ti++) {
+      const fan = (ti - 2) * 0.42;
+      const swayA = Math.sin(tK * 2.2 + ti * 1.15) * 8;
+      const len = 42 + (ti === 2 ? 12 : ti === 1 || ti === 3 ? 6 : 0);
+      const cx1 = -18 + Math.sin(tK * 2 + ti) * 4;
+      const cy1 = -6 + fan * 24 + swayA * 0.4;
+      const ex = -len + Math.cos(tK * 1.8 + ti) * 5;
+      const ey = -14 + fan * 34 + swayA;
+
+      // Outer amber flame tail silhouette
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#f97316';
+      ctx.lineWidth = 10;
+      ctx.globalAlpha = 0.72;
+      ctx.beginPath();
+      ctx.moveTo(-4, 0);
+      ctx.quadraticCurveTo(cx1, cy1, ex, ey);
+      ctx.stroke();
+
+      // Golden middle chakra layer
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 6.2;
+      ctx.globalAlpha = 0.92;
+      ctx.beginPath();
+      ctx.moveTo(-4, 0);
+      ctx.quadraticCurveTo(cx1, cy1, ex, ey);
+      ctx.stroke();
+
+      // White-hot inner chakra core
+      ctx.strokeStyle = '#fef9c3';
+      ctx.lineWidth = 2.6;
+      ctx.globalAlpha = 0.95;
+      ctx.beginPath();
+      ctx.moveTo(-5, 0);
+      ctx.quadraticCurveTo(cx1, cy1, ex * 0.94, ey);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Rising golden chakra ember motes around Naruto
+    ctx.save();
+    for (let ei = 0; ei < 7; ei++) {
+      const ey = GROUND_Y - 4 - ((tK * 28 + ei * 13) % 62);
+      const ex = rx + Math.sin(tK * 1.8 + ei * 1.7) * 20;
+      const er = ei % 2 === 0 ? 2.2 : 1.5;
+      ctx.fillStyle = ei % 3 === 0 ? '#ffffff' : '#fef08a';
+      ctx.globalAlpha = 0.75;
+      ctx.fillRect(ex - er * 0.5, ey - er * 0.5, er, er * 1.6);
     }
     ctx.restore();
   }
@@ -2577,6 +2895,55 @@ export function drawFighter(
     if (flashFrames > 0 && flashFrames % 2 === 0) ctx.globalAlpha = 0.68;
     drawKuramaBossFigure(ctx, tNow, atkProg);
     ctx.restore();
+  } else if (fighter.visualVariant === 'mahito_boss') {
+    const isSwinging =
+      state === 'm1_1' ||
+      state === 'm1_2' ||
+      state === 'm1_3' ||
+      state === 'm1_4' ||
+      state === 'heavy' ||
+      state === 'skill1' ||
+      state === 'skill2';
+    const atkProg = isSwinging ? Math.min(1, stateFrame / 14) : 0;
+    const tNow = performance.now() * 0.06;
+    ctx.save();
+    ctx.translate(rx, ry);
+    ctx.scale(facing * 1.08, 1.08);
+    if (flashFrames > 0 && flashFrames % 2 === 0) ctx.globalAlpha = 0.65;
+    drawMahitoBossFigure(ctx, tNow, state, atkProg);
+    ctx.restore();
+  } else if (fighter.visualVariant === 'juubi_madara') {
+    const tNow = performance.now() * 0.06;
+    ctx.save();
+    ctx.translate(rx, ry - 10 + Math.sin(tNow * 0.12) * 3.5);
+    ctx.scale(facing * 1.12, 1.12);
+    if (flashFrames > 0 && flashFrames % 2 === 0) ctx.globalAlpha = 0.68;
+    drawJuubiMadaraFigure(ctx, tNow, atkProgOrZero(state, stateFrame));
+    ctx.restore();
+  } else if (fighter.visualVariant === 'susanoo_kurama') {
+    const tNow = performance.now() * 0.06;
+    ctx.save();
+    ctx.translate(rx, ry);
+    ctx.scale(facing * 1.28, 1.28);
+    if (flashFrames > 0 && flashFrames % 2 === 0) ctx.globalAlpha = 0.68;
+    drawSusanooKuramaFigure(ctx, tNow, atkProgOrZero(state, stateFrame));
+    ctx.restore();
+  } else if (fighter.visualVariant === 'black_zetsu') {
+    const tNow = performance.now() * 0.06;
+    ctx.save();
+    ctx.translate(rx, ry);
+    ctx.scale(facing * 1.05, 1.05);
+    if (flashFrames > 0 && flashFrames % 2 === 0) ctx.globalAlpha = 0.65;
+    drawBlackZetsuFigure(ctx, tNow, atkProgOrZero(state, stateFrame));
+    ctx.restore();
+  } else if (fighter.visualVariant === 'rabbit_beast') {
+    const tNow = performance.now() * 0.06;
+    ctx.save();
+    ctx.translate(rx, ry);
+    ctx.scale(facing * 1.38, 1.38);
+    if (flashFrames > 0 && flashFrames % 2 === 0) ctx.globalAlpha = 0.68;
+    drawRabbitBeastFigure(ctx, tNow, atkProgOrZero(state, stateFrame));
+    ctx.restore();
   } else {
     // Standard 25 anime legends sculpted sprite pipeline
     for (const ghost of fighter.afterimages) {
@@ -2598,24 +2965,30 @@ export function drawFighter(
     }
 
     if (state !== 'ko' && (config.id === 'naruto' || config.id === 'sasuke' || config.id === 'ichigo' || config.id === 'toji')) {
-      drawScarfRibbon(ctx, fighter.ribbon, config.palette.scarf, config.palette.scarfShadow, config.palette.outline);
+      drawScarfRibbon(
+        ctx,
+        fighter.ribbon,
+        fighter.isKlmActive ? '#fde047' : config.palette.scarf,
+        fighter.isKlmActive ? '#f59e0b' : config.palette.scarfShadow,
+        fighter.isKlmActive ? '#09090b' : config.palette.outline
+      );
     }
 
-    drawFighterPoseToBuffer(spriteCtx, config, state, stateFrame, formLevel);
+    drawFighterPoseToBuffer(spriteCtx, config, state, stateFrame, formLevel, Boolean(fighter.isKlmActive));
 
     const activeForm = getActiveForm(config, formLevel);
-    if (flashFrames === 0 && activeForm) {
+    if (flashFrames === 0 && (activeForm || fighter.isKlmActive)) {
       // Crisp glowing aura rim around transformed silhouettes!
       outlineCtx.globalCompositeOperation = 'source-over';
       outlineCtx.clearRect(0, 0, BUF_W, BUF_H);
       outlineCtx.drawImage(spriteBuf, 0, 0);
       outlineCtx.globalCompositeOperation = 'source-in';
-      outlineCtx.fillStyle = activeForm.auraBright;
+      outlineCtx.fillStyle = fighter.isKlmActive ? '#fef08a' : activeForm!.auraBright;
       outlineCtx.fillRect(0, 0, BUF_W, BUF_H);
       outlineCtx.globalCompositeOperation = 'source-over';
 
       ctx.save();
-      ctx.globalAlpha = 0.26 + Math.sin(stateFrame * 0.25) * 0.1;
+      ctx.globalAlpha = fighter.isKlmActive ? 0.52 + Math.sin(stateFrame * 0.3) * 0.14 : 0.26 + Math.sin(stateFrame * 0.25) * 0.1;
       ctx.translate(rx, ry);
       ctx.scale(facing, 1);
       ctx.drawImage(outlineBuf, -ORIGIN_X - 2, -ORIGIN_Y);
@@ -2629,7 +3002,7 @@ export function drawFighter(
     outlineCtx.clearRect(0, 0, BUF_W, BUF_H);
     outlineCtx.drawImage(spriteBuf, 0, 0);
     outlineCtx.globalCompositeOperation = 'source-in';
-    outlineCtx.fillStyle = flashFrames > 0 ? '#ffffff' : config.palette.outline;
+    outlineCtx.fillStyle = flashFrames > 0 ? '#ffffff' : fighter.isKlmActive ? '#78350f' : config.palette.outline;
     outlineCtx.fillRect(0, 0, BUF_W, BUF_H);
     outlineCtx.globalCompositeOperation = 'source-over';
 
@@ -2675,59 +3048,6 @@ export function drawFighter(
       ctx.stroke();
     }
 
-    // Kurama Link Mode (LV 15 Form): bright glowing golden-yellow chakra body + black seal markings!
-    if (fighter.isKlmActive && config.id === 'naruto' && flashFrames === 0) {
-      const pulse = 0.24 + Math.sin(performance.now() * 0.014) * 0.1;
-      outlineCtx.globalCompositeOperation = 'source-over';
-      outlineCtx.clearRect(0, 0, BUF_W, BUF_H);
-      outlineCtx.drawImage(spriteBuf, 0, 0);
-      outlineCtx.globalCompositeOperation = 'source-in';
-      outlineCtx.fillStyle = '#facc15';
-      outlineCtx.fillRect(0, 0, BUF_W, BUF_H);
-      outlineCtx.globalCompositeOperation = 'source-over';
-
-      // Outer radiant golden chakra shroud
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = pulse + 0.2;
-      ctx.drawImage(outlineBuf, -ORIGIN_X - 2, -ORIGIN_Y);
-      ctx.drawImage(outlineBuf, -ORIGIN_X + 2, -ORIGIN_Y);
-      ctx.drawImage(outlineBuf, -ORIGIN_X, -ORIGIN_Y - 2);
-      ctx.drawImage(outlineBuf, -ORIGIN_X, -ORIGIN_Y + 2);
-      ctx.restore();
-
-      // Golden-yellow energy wash directly across Naruto's silhouette
-      ctx.save();
-      ctx.globalAlpha = 0.78;
-      ctx.drawImage(outlineBuf, -ORIGIN_X, -ORIGIN_Y);
-      ctx.restore();
-
-      // Iconic Kurama Link Mode black seal markings & magatama collar!
-      ctx.save();
-      ctx.fillStyle = '#18181b';
-      // Collar ring & 6 black magatama dots
-      drawLinePixels(ctx, -9, -39, 9, -39, 1.8, '#09090b');
-      px(ctx, -7, -38, 2, 2, '#09090b');
-      px(ctx, -3, -36, 2, 2, '#09090b');
-      px(ctx, 2, -36, 2, 2, '#09090b');
-      px(ctx, 6, -38, 2, 2, '#09090b');
-      // Seal swirl stripes along torso & legs
-      drawLinePixels(ctx, -6, -34, -2, -23, 1.5, '#09090b');
-      drawLinePixels(ctx, 6, -34, 2, -23, 1.5, '#09090b');
-      px(ctx, -2, -28, 4, 2, '#09090b');
-      // Golden fox-ear chakra horns rising from hair!
-      drawSpikeLock(ctx, -6, -54, -12, -66, 3.2, '#fde047', '#ffffff', '#b45309');
-      drawSpikeLock(ctx, 5, -54, 11, -66, 3.2, '#fde047', '#ffffff', '#b45309');
-      // Flickering golden Kurama tail chakra wisps behind back
-      for (let ti = -1; ti <= 1; ti++) {
-        const sway = Math.sin(performance.now() * 0.01 + ti * 1.4) * 6;
-        drawSpikeLock(ctx, -8, -22, -28, -32 + ti * 12 + sway, 3.2, '#facc15', '#fef9c3', '#ca8a04');
-      }
-      // Intense glowing eyes
-      px(ctx, 3, -47, 3, 2, '#fffbeb');
-      px(ctx, 8, -47, 3, 2, '#fffbeb');
-      ctx.restore();
-    }
     ctx.restore();
 
     const pose = computePose(config, state, stateFrame);
@@ -3108,7 +3428,7 @@ export function drawSummon(ctx: CanvasRenderingContext2D, s: SummonRuntime) {
   ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
   ctx.globalAlpha = fade * 0.8;
   ctx.beginPath();
-  ctx.ellipse(rx, GROUND_Y - 1, (s.kind === 'kurama' ? 46 : s.kind === 'mahoraga' ? 34 : 26) * spawnEase, 5.5, 0, 0, Math.PI * 2);
+  ctx.ellipse(rx, GROUND_Y - 1, (s.kind === 'kurama' ? 46 : s.kind === 'mahoraga' ? 34 : s.kind === 'ganesha' ? 38 : 26) * spawnEase, 5.5, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 
@@ -3515,6 +3835,48 @@ export function drawSummon(ctx: CanvasRenderingContext2D, s: SummonRuntime) {
       ctx.arc(10, -28 + fy, 34, -0.9, 0.7);
       ctx.stroke();
     }
+  } else if (s.kind === 'ganesha') {
+    // Special Grade: Ganesha — colossal elephant-headed cursed spirit behind Kenjaku!
+    const fy = -8 + bob;
+    drawFilledCirclePx(ctx, 0, -40 + fy, 36, 'rgba(168,85,247,0.24)');
+    // Broad pale-purple muscular cursed torso with gold collar ring
+    drawQuadPx(ctx, -20, -48 + fy, 20, -48 + fy, 15, -6 + fy, -15, -6 + fy, '#09090b');
+    drawQuadPx(ctx, -17, -46 + fy, 17, -46 + fy, 13, -8 + fy, -13, -8 + fy, '#d8b4fe');
+    drawQuadPx(ctx, -17, -46 + fy, -4, -46 + fy, -4, -8 + fy, -13, -8 + fy, '#9333ea');
+    drawLinePixels(ctx, -15, -44 + fy, 15, -44 + fy, 3.2, '#facc15');
+    // Massive elephant ears flanking skull
+    drawFilledCirclePx(ctx, -20, -56 + fy, 13, '#09090b');
+    drawFilledCirclePx(ctx, -20, -56 + fy, 10.5, '#c084fc');
+    drawFilledCirclePx(ctx, 20, -56 + fy, 13, '#09090b');
+    drawFilledCirclePx(ctx, 20, -56 + fy, 10.5, '#a855f7');
+    // Elephant head, glowing eyes & sweeping tusks
+    drawFilledCirclePx(ctx, 0, -58 + fy, 16, '#09090b');
+    drawFilledCirclePx(ctx, 0, -58 + fy, 13.5, '#e9d5ff');
+    // Ornate golden crown jewel
+    drawTriPx(ctx, -8, -70 + fy, 8, -70 + fy, 0, -82 + fy, '#facc15');
+    drawFilledCirclePx(ctx, 0, -73 + fy, 2.8, '#dc2626');
+    // Glowing cursed eyes
+    px(ctx, -7, -61 + fy, 4.5, 2.5, '#09090b');
+    px(ctx, 3, -61 + fy, 4.5, 2.5, '#09090b');
+    px(ctx, -6, -60.5 + fy, 2.5, 1.5, '#fde047');
+    px(ctx, 4, -60.5 + fy, 2.5, 1.5, '#fde047');
+    // Curved tusks & extended trunk
+    const swing = s.attackAnim > 0 ? Math.sin(atkProg * Math.PI) * 16 : 0;
+    drawTaperedLimbPx(ctx, 3, -53 + fy, 18 + swing, -34 + fy, 7.5, 3.6, '#09090b');
+    drawTaperedLimbPx(ctx, 3, -53 + fy, 17 + swing, -35 + fy, 5.5, 2.4, '#c084fc', '#e9d5ff');
+    drawSpikeLock(ctx, -4, -49 + fy, 13, -43 + fy, 3.0, '#fefce8', '#ffffff', '#09090b');
+    drawSpikeLock(ctx, 6, -49 + fy, 20, -45 + fy, 3.0, '#fefce8', '#ffffff', '#09090b');
+    // Heavy stomping arm!
+    const stompY = s.attackAnim > 0 ? Math.sin(atkProg * Math.PI) * 18 : 0;
+    drawTaperedLimbPx(ctx, 16, -42 + fy, 26 + swing * 0.6, -24 + fy + stompY, 7.6, 5.4, '#09090b');
+    drawTaperedLimbPx(ctx, 16, -42 + fy, 25 + swing * 0.6, -24 + fy + stompY, 5.6, 3.8, '#e9d5ff', '#9333ea');
+    if (s.attackAnim > 0) {
+      ctx.strokeStyle = '#e879f9';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.ellipse(12, -2, 34 * (0.4 + atkProg * 0.8), 9, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
   } else {
     // Vasto Lorde / Hollow Ichigo — tattered shihakusho, chest hollow hole, horned skull mask & crimson Cero!
     const fy = bob;
@@ -3843,6 +4205,116 @@ export function drawDomainBackground(
       drawLinePixels(ctx, sx, GROUND_Y - 4, sx + (i % 2 === 0 ? 6 : -6), GROUND_Y - sh, 4, '#09090b');
       drawLinePixels(ctx, sx, GROUND_Y - 4, sx + (i % 2 === 0 ? 6 : -6), GROUND_Y - sh, 2, '#f9a8d4');
     }
+  } else if (d.kind === 'womb_profusion') {
+    // Kenjaku's Domain Expansion: Womb Profusion — giant towering pillar of cursed faces!
+    const pulse = 0.5 + 0.5 * Math.sin(frame * 0.08);
+    // Deep crimson-black swirling horizon
+    ctx.fillStyle = `rgba(127, 29, 29, ${0.22 + pulse * 0.14})`;
+    ctx.fillRect(0, 0, LOGICAL_WIDTH, GROUND_Y);
+    // Colossal central pillar of writhing cursed spirits & faces
+    const pxCenter = 240;
+    drawQuadPx(ctx, pxCenter - 58, GROUND_Y, pxCenter + 58, GROUND_Y, pxCenter + 38, 12, pxCenter - 38, 12, '#09090b');
+    drawQuadPx(ctx, pxCenter - 50, GROUND_Y, pxCenter + 50, GROUND_Y, pxCenter + 31, 18, pxCenter - 31, 18, '#1f1024');
+    drawQuadPx(ctx, pxCenter - 36, GROUND_Y, pxCenter + 36, GROUND_Y, pxCenter + 22, 22, pxCenter - 22, 22, '#3b0764');
+    // Sculpted cursed spirit faces emerging along the pillar
+    for (let i = 0; i < 12; i++) {
+      const fy = 36 + i * 16 + Math.sin(frame * 0.05 + i) * 2;
+      const fx = pxCenter + Math.sin(i * 2.1 + frame * 0.02) * 26;
+      const faceW = 10 + (i % 3) * 3;
+      drawFilledCirclePx(ctx, fx, fy, faceW * 0.65, '#4c1d95');
+      drawFilledCirclePx(ctx, fx, fy, faceW * 0.48, '#d8b4fe');
+      px(ctx, fx - 3.5, fy - 2, 2.5, 2.2, '#09090b');
+      px(ctx, fx + 1.5, fy - 2, 2.5, 2.2, '#09090b');
+      px(ctx, fx - 2.5, fy + 2.5, 5, 2.8, '#09090b');
+    }
+    // Gravity pressure rings radiating outward
+    ctx.strokeStyle = 'rgba(244, 63, 94, 0.42)';
+    ctx.lineWidth = 2.5;
+    const ringR = 55 + ((frame * 2.2) % 190);
+    ctx.beginPath();
+    ctx.ellipse(pxCenter, GROUND_Y - 6, ringR, ringR * 0.14, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    // Side cursed spirit pillars
+    for (const sx of [66, 414]) {
+      drawQuadPx(ctx, sx - 18, GROUND_Y, sx + 18, GROUND_Y, sx + 11, 58, sx - 11, 58, '#09090b');
+      drawQuadPx(ctx, sx - 12, GROUND_Y, sx + 12, GROUND_Y, sx + 7, 64, sx - 7, 64, '#2e1065');
+    }
+  } else if (d.kind === 'self_embodiment') {
+    // Mahito's Domain Expansion: Self-Embodiment of Perfection — colossal intertwined praying hands & souls!
+    const pulse = 0.5 + 0.5 * Math.sin(frame * 0.09);
+    // Deep indigo-violet atmospheric veil
+    ctx.fillStyle = `rgba(59, 7, 100, ${0.26 + pulse * 0.14})`;
+    ctx.fillRect(0, 0, LOGICAL_WIDTH, GROUND_Y);
+
+    // Central soul transfiguration seal pulsing on the floor
+    ctx.strokeStyle = `rgba(216, 180, 254, ${0.45 + pulse * 0.35})`;
+    ctx.lineWidth = 2.5;
+    const sealR = 54 + ((frame * 1.4) % 130);
+    ctx.beginPath();
+    ctx.ellipse(240, GROUND_Y - 6, sealR, sealR * 0.15, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Giant glowing aura core behind the clasped hands
+    ctx.globalAlpha = 0.38;
+    drawFilledCirclePx(ctx, 240, 128, 72 + pulse * 8, '#a855f7');
+    drawFilledCirclePx(ctx, 240, 128, 48 + pulse * 4, '#f5d0fe');
+    ctx.globalAlpha = 1;
+
+    // Colossal symmetrical arches of intertwined hands framing the arena
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.translate(240, 0);
+      ctx.scale(side, 1);
+
+      // Massive forearm rising from floor corner and curving inward overhead
+      drawQuadPx(ctx, 180, GROUND_Y, 224, GROUND_Y, 178, 96, 128, 112, '#0b0618');
+      drawQuadPx(ctx, 172, GROUND_Y, 212, GROUND_Y, 168, 100, 134, 112, '#1e1036');
+
+      // Upper palm silhouette
+      drawQuadPx(ctx, 128, 112, 178, 96, 114, 42, 66, 68, '#1e1b2e');
+      drawQuadPx(ctx, 122, 106, 166, 94, 108, 48, 72, 70, '#4c1d95');
+
+      // Fan of long pale-lavender intertwined fingers interlocking at the apex
+      for (let f = 0; f < 5; f++) {
+        const yOff = f * 15;
+        const sway = Math.sin(frame * 0.06 + f * 0.9) * 3;
+        drawQuadPx(
+          ctx,
+          76 + f * 5,
+          64 + yOff,
+          64 + f * 5,
+          76 + yOff,
+          8 + (f % 2) * 14,
+          40 + yOff + sway,
+          18 + (f % 2) * 14,
+          30 + yOff + sway,
+          f % 2 === 0 ? '#e9d5ff' : '#c084fc'
+        );
+        // Knuckle stitch marks
+        px(ctx, 44 + f * 3, 49 + yOff + sway * 0.5, 4, 2, '#2e1065');
+      }
+
+      // Secondary lower hands clasping from the sides
+      drawQuadPx(ctx, 188, GROUND_Y - 12, 228, GROUND_Y - 12, 198, GROUND_Y - 76, 162, GROUND_Y - 70, '#2e1065');
+      for (let kf = 0; kf < 4; kf++) {
+        const kx = 160 - kf * 10;
+        const ky = GROUND_Y - 74 - kf * 6 + Math.sin(frame * 0.07 + kf) * 2.5;
+        drawQuadPx(ctx, 174, GROUND_Y - 62, 164, GROUND_Y - 54, kx, ky, kx + 10, ky - 5, '#d8b4fe');
+      }
+      ctx.restore();
+    }
+
+    // Floating luminescent transfigured soul orbs drifting upward
+    for (let i = 0; i < 12; i++) {
+      const sx = 34 + ((i * 73 + frame * 0.35) % (LOGICAL_WIDTH - 68));
+      const sy = GROUND_Y - ((i * 37 + frame * (0.65 + (i % 3) * 0.2)) % (GROUND_Y - 22));
+      const sr = 2.5 + (i % 3) * 1.3 + Math.sin(frame * 0.1 + i) * 0.6;
+      ctx.globalAlpha = 0.55;
+      drawFilledCirclePx(ctx, sx, sy, sr * 2.1, '#a855f7');
+      ctx.globalAlpha = 0.92;
+      drawFilledCirclePx(ctx, sx, sy, sr, '#fdf4ff');
+    }
+    ctx.globalAlpha = 1;
   } else {
     // Rich radiant sky arena for UI / Gear 5 / Baryon / Soul Storm / Amaterasu
     drawFilledCirclePx(ctx, 240, 108, 60, d.accent);
@@ -4099,6 +4571,20 @@ export function drawPixelPortrait(
     drawQuadPx(ctx, 18, 46, 46, 46, 44, 64, 20, 64, '#78350f');
     drawLinePixels(ctx, 12, 56, 52, 56, 4, '#dc2626');
     drawFilledCirclePx(ctx, 32, 56, 3.5, '#fef08a');
+  } else if (fighterId === 'kenjaku') {
+    // Black monk robes + gold stole
+    drawQuadPx(ctx, 6, 42, 58, 42, 60, 64, 4, 64, '#09090b');
+    drawQuadPx(ctx, 12, 44, 52, 44, 54, 64, 10, 64, '#18181b');
+    drawQuadPx(ctx, 8, 42, 26, 42, 52, 64, 34, 64, '#d97706');
+    drawLinePixels(ctx, 14, 43, 46, 64, 3, '#facc15');
+  } else if (fighterId === 'kaguya') {
+    // White Otsutsuki kimono + black collar & tomoe markings
+    drawQuadPx(ctx, 6, 42, 58, 42, 60, 64, 4, 64, '#cbd5e1');
+    drawQuadPx(ctx, 12, 44, 52, 44, 54, 64, 10, 64, '#f8fafc');
+    drawLinePixels(ctx, 20, 44, 44, 44, 4, '#09090b');
+    drawFilledCirclePx(ctx, 22, 54, 3.2, '#09090b');
+    drawFilledCirclePx(ctx, 32, 57, 3.2, '#09090b');
+    drawFilledCirclePx(ctx, 42, 54, 3.2, '#09090b');
   } else {
     drawTriPx(ctx, 23, 46, 41, 46, 32, 60, p.skin);
   }
@@ -4408,6 +4894,29 @@ export function drawPixelPortrait(
     drawSpikeLock(ctx, 40, 36, 47, 31, 3.2, '#ca8a04', '#fde047', '#78350f');
     drawLinePixels(ctx, 25, 34.5, 39, 34.5, 2, '#facc15');
     drawLinePixels(ctx, 28, 34, 36, 34, 1, '#fef08a');
+  } else if (fighterId === 'kenjaku') {
+    // Long black half-bun hair + iconic horizontal forehead stitches
+    drawFilledCirclePx(ctx, 32, 14, 15.5, '#09090b');
+    drawSpikeLock(ctx, 18, 18, 10, 52, 6, '#09090b', '#312e81');
+    drawSpikeLock(ctx, 46, 18, 54, 52, 6, '#09090b', '#312e81');
+    drawSpikeLock(ctx, 28, 14, 21, 27, 4, '#09090b', '#1e1b4b');
+    drawFilledCirclePx(ctx, 20, 10, 6.2, '#09090b'); // side bun
+    // Crisp forehead stitches across brow
+    drawLinePixels(ctx, 18, 21, 46, 21, 2.0, '#09090b');
+    for (let sx = 21; sx <= 43; sx += 4.5) {
+      drawLinePixels(ctx, sx, 17.5, sx, 24.5, 1.4, '#09090b');
+    }
+  } else if (fighterId === 'kaguya') {
+    // Flowing long snow-white hair, twin curved Otsutsuki horns, and red Rinne Sharingan forehead eye
+    drawFilledCirclePx(ctx, 32, 13, 17, '#f8fafc');
+    drawSpikeLock(ctx, 16, 18, 8, 56, 7, '#cbd5e1', '#ffffff');
+    drawSpikeLock(ctx, 48, 18, 56, 56, 7, '#cbd5e1', '#ffffff');
+    drawSpikeLock(ctx, 22, 12, 11, -1, 5, '#3f2720', '#78350f', '#09090b');
+    drawSpikeLock(ctx, 42, 12, 53, -1, 5, '#3f2720', '#78350f', '#09090b');
+    // Glowing crimson third eye on forehead
+    drawFilledCirclePx(ctx, 32, 21, 4.2, '#09090b');
+    drawFilledCirclePx(ctx, 32, 21, 3.1, '#ef4444');
+    px(ctx, 31, 20, 2, 2, '#09090b');
   }
 
   ctx.restore();
@@ -4622,4 +5131,268 @@ export function drawCastleKnight(
   ctx.fillRect(rx - 15, ry - 59, 30, 4);
   ctx.fillStyle = '#38bdf8';
   ctx.fillRect(rx - 14, ry - 58, Math.round(28 * pct), 2);
+}
+
+function drawMahitoBossFigure(
+  ctx: CanvasRenderingContext2D,
+  tNow: number,
+  state: FighterState,
+  atkProg: number
+) {
+  const bob = Math.sin(tNow * 0.14) * 1.8;
+  const isDashing = state === 'dash' || state === 'skill1' || atkProg > 0;
+  // Legs
+  drawTaperedLimbPx(ctx, -5, -20 + bob, -9, -1, 4.2, 3.0, '#1e293b', '#09090b');
+  drawTaperedLimbPx(ctx, 5, -20 + bob, 9, -1, 4.2, 3.0, '#334155', '#09090b');
+  // Dark turtleneck tunic
+  drawQuadPx(ctx, -11, -43 + bob, 11, -43 + bob, 9, -18 + bob, -9, -18 + bob, '#09090b');
+  drawQuadPx(ctx, -9, -41 + bob, 9, -41 + bob, 7, -20 + bob, -7, -20 + bob, '#1e293b');
+  // Pale stitched face & wild blue-gray patched hair
+  drawFilledCirclePx(ctx, 0, -51 + bob, 8.2, '#09090b');
+  drawFilledCirclePx(ctx, 0, -51 + bob, 6.8, '#e2e8f0');
+  // Iconic face stitches
+  drawLinePixels(ctx, -4, -55 + bob, -2, -46 + bob, 1.0, '#09090b');
+  drawLinePixels(ctx, 1, -49 + bob, 5, -47 + bob, 1.0, '#09090b');
+  // Wild pale blue-gray hair
+  drawSpikeLock(ctx, -4, -56 + bob, -15, -52 + bob, 4.0, '#94a3b8', '#cbd5e1', '#09090b');
+  drawSpikeLock(ctx, -2, -58 + bob, -10, -67 + bob, 4.2, '#64748b', '#cbd5e1', '#09090b');
+  drawSpikeLock(ctx, 3, -57 + bob, 12, -62 + bob, 3.8, '#94a3b8', '#e2e8f0', '#09090b');
+  // Heterochromatic golden/gray cursed eyes
+  px(ctx, -4, -52.5 + bob, 2.5, 1.8, '#facc15');
+  px(ctx, 2, -52.5 + bob, 2.5, 1.8, '#38bdf8');
+  // Signature transfigured giant steel BLADE ARM!
+  const bLen = isDashing ? 42 + Math.sin(atkProg * Math.PI) * 16 : 26;
+  drawTaperedLimbPx(ctx, 9, -37 + bob, 20, -32 + bob, 4.5, 3.2, '#cbd5e1', '#64748b', '#09090b');
+  drawSpikeLock(ctx, 18, -32 + bob, 18 + bLen, -35 + bob, 5.2, '#64748b', '#e2e8f0', '#09090b');
+  drawLinePixels(ctx, 20, -32 + bob, 16 + bLen, -35 + bob, 1.4, '#f8fafc');
+  if (isDashing) {
+    ctx.strokeStyle = 'rgba(168, 85, 247, 0.72)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(14, -32 + bob, 36, -0.7, 0.7);
+    ctx.stroke();
+  }
+}
+
+export function drawShibuyaEntity(
+  ctx: CanvasRenderingContext2D,
+  m: RaidMinion,
+  shadowColor: string
+) {
+  if (m.state === 'ko') return;
+  const rx = Math.round(m.x);
+  const ry = Math.round(m.y);
+  const bob = m.state === 'walk' ? Math.sin(m.stateFrame * 0.3) * 2 : Math.sin(m.stateFrame * 0.1) * 1;
+  const flash = m.flashFrames > 0;
+  const kind = m.kind ?? 'knight';
+
+  // Ground shadow
+  const sw = kind === 'mahito_minion' ? 12 : 24;
+  ctx.fillStyle = shadowColor;
+  ctx.fillRect(rx - sw, GROUND_Y - 3, sw * 2, 6);
+
+  ctx.save();
+  ctx.translate(rx, ry);
+  ctx.scale(m.facing, 1);
+  if (flash && m.flashFrames % 2 === 0) ctx.globalAlpha = 0.6;
+
+  if (kind === 'jogo') {
+    // Special Grade Disaster Curse: JOGO — volcano head with glowing magma top & single eye!
+    const robeDark = flash ? '#ffffff' : '#18181b';
+    const robe = flash ? '#ffffff' : '#78350f';
+    // Fiery aura
+    drawFilledCirclePx(ctx, 0, -34 + bob, 26, 'rgba(249,115,22,0.22)');
+    // Robed legs & fluttering dark-amber coat
+    drawQuadPx(ctx, -12, -39 + bob, 12, -39 + bob, 14, -3 + bob, -14, -3 + bob, robeDark);
+    drawQuadPx(ctx, -9, -37 + bob, 9, -37 + bob, 11, -5 + bob, -11, -5 + bob, robe);
+    drawLinePixels(ctx, -2, -38 + bob, 2, -6 + bob, 2.2, '#f97316');
+    // Volcano-shaped head with glowing lava crater!
+    drawQuadPx(ctx, -10, -54 + bob, 10, -54 + bob, 12, -38 + bob, -12, -38 + bob, '#09090b');
+    drawQuadPx(ctx, -8, -52 + bob, 8, -52 + bob, 10, -40 + bob, -10, -40 + bob, '#44403c');
+    // Molten magma crater & flame plumes on top
+    drawQuadPx(ctx, -6, -61 + bob, 6, -61 + bob, 9, -52 + bob, -9, -52 + bob, '#1c1917');
+    drawFilledCirclePx(ctx, 0, -61 + bob, 5.2, '#f97316');
+    drawFilledCirclePx(ctx, 0, -62 + bob, 2.8, '#fef08a');
+    // Single fierce glowing cyclops eye
+    drawFilledCirclePx(ctx, 3, -46 + bob, 4.2, '#09090b');
+    drawFilledCirclePx(ctx, 3.2, -46 + bob, 2.8, '#fef08a');
+    px(ctx, 3.5, -47 + bob, 1.5, 2.2, '#09090b');
+    // Side ear plugs & dark grin
+    drawFilledCirclePx(ctx, -10, -47 + bob, 2.8, '#dc2626');
+    px(ctx, 0, -41 + bob, 6, 1.6, '#09090b');
+    // Fireball casting hand
+    const ext = m.state === 'swing' ? 14 : m.state === 'windup' ? -4 : 4;
+    drawFilledCirclePx(ctx, 16 + ext, -28 + bob, m.state === 'swing' ? 8 : 4.5, '#ea580c');
+    drawFilledCirclePx(ctx, 16 + ext, -28 + bob, m.state === 'swing' ? 4.5 : 2.2, '#fef08a');
+  } else if (kind === 'hanami') {
+    // Special Grade Disaster Curse: HANAMI — muscular woody curse with branch antlers & white sash!
+    drawFilledCirclePx(ctx, 0, -36 + bob, 28, 'rgba(34,197,94,0.18)');
+    const bark = flash ? '#ffffff' : '#e2e8f0';
+    const barkDark = flash ? '#ffffff' : '#64748b';
+    // Broad sculpted torso with white diagonal waist cloth
+    drawQuadPx(ctx, -15, -46 + bob, 15, -46 + bob, 11, -18 + bob, -11, -18 + bob, '#09090b');
+    drawQuadPx(ctx, -13, -44 + bob, 13, -44 + bob, 9, -20 + bob, -9, -20 + bob, bark);
+    drawQuadPx(ctx, -13, -44 + bob, -2, -44 + bob, -2, -20 + bob, -9, -20 + bob, barkDark);
+    // White-and-purple shoulder cloth wrap
+    drawQuadPx(ctx, -12, -22 + bob, 12, -22 + bob, 13, -2 + bob, -13, -2 + bob, '#4c1d95');
+    drawQuadPx(ctx, -9, -20 + bob, 9, -20 + bob, 10, -4 + bob, -10, -4 + bob, '#f8fafc');
+    // Head + iconic twin branch antlers growing from eyes!
+    drawFilledCirclePx(ctx, 0, -54 + bob, 8.8, '#09090b');
+    drawFilledCirclePx(ctx, 0, -54 + bob, 7.2, bark);
+    drawLinePixels(ctx, -3, -55 + bob, -14, -71 + bob, 3.0, '#78350f');
+    drawLinePixels(ctx, -9, -63 + bob, -16, -63 + bob, 2.0, '#78350f');
+    drawLinePixels(ctx, 4, -55 + bob, 15, -72 + bob, 3.0, '#78350f');
+    drawLinePixels(ctx, 10, -64 + bob, 17, -64 + bob, 2.0, '#78350f');
+    // Dark leaf crest accents
+    px(ctx, -15, -72 + bob, 3, 3, '#22c55e');
+    px(ctx, 14, -73 + bob, 3, 3, '#22c55e');
+    // Heavy jaw teeth
+    px(ctx, -4, -49 + bob, 9, 2.4, '#09090b');
+    px(ctx, -2, -48.5 + bob, 5, 1.2, '#e2e8f0');
+    // Wooden root gauntlet strike
+    const ext = m.state === 'swing' ? 16 : 3;
+    drawTaperedLimbPx(ctx, 12, -36 + bob, 22 + ext, -28 + bob, 5.5, 4.0, '#14532d', '#4ade80', '#09090b');
+  } else if (kind === 'white_zetsu') {
+    // White Zetsu ground-ambush clone!
+    drawQuadPx(ctx, -7, -30 + bob, 7, -30 + bob, 6, -3 + bob, -6, -3 + bob, flash ? '#ffffff' : '#e2e8f0');
+    drawFilledCirclePx(ctx, 0, -35 + bob, 6.4, flash ? '#ffffff' : '#f8fafc');
+    // Green spiky hair/collar crest
+    drawSpikeLock(ctx, -4, -39 + bob, -8, -46 + bob, 2.8, '#22c55e', '#86efac');
+    drawSpikeLock(ctx, 2, -40 + bob, 5, -47 + bob, 2.8, '#16a34a', '#86efac');
+    px(ctx, 1, -37 + bob, 2.2, 2.2, '#facc15');
+    const ext = m.state === 'swing' ? 12 : 2;
+    drawTaperedLimbPx(ctx, 5, -24 + bob, 14 + ext, -20 + bob, 3.0, 2.0, '#cbd5e1', '#f8fafc');
+  } else {
+    // Mahito's Transfigured Human Minion — compact mutated purple-gray silhouette!
+    drawQuadPx(ctx, -7, -28 + bob, 7, -28 + bob, 6, -4 + bob, -6, -4 + bob, flash ? '#ffffff' : '#312e81');
+    drawFilledCirclePx(ctx, 1, -33 + bob, 6.2, flash ? '#ffffff' : '#c4b5fd');
+    px(ctx, -1, -35 + bob, 2, 2, '#ef4444');
+    px(ctx, 3, -34 + bob, 2.2, 1.6, '#facc15');
+    // Elongated mutated claw arm
+    const ext = m.state === 'swing' ? 10 : 0;
+    drawTaperedLimbPx(ctx, 5, -24 + bob, 16 + ext, -18 + bob, 3.2, 1.8, '#581c87', '#e9d5ff');
+  }
+  ctx.restore();
+
+  // Boss HP bar + label above Jogo & Hanami, mini HP bar for minions
+  const pct = Math.max(0, Math.min(1, m.hp / Math.max(1, m.maxHp)));
+  if (kind === 'jogo' || kind === 'hanami') {
+    const label = m.name ?? (kind === 'jogo' ? 'JOGO' : 'HANAMI');
+    const barW = 54;
+    const barY = ry - 82;
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.88)';
+    ctx.fillRect(rx - barW / 2 - 1, barY - 1, barW + 2, 7);
+    ctx.fillStyle = kind === 'jogo' ? '#f97316' : '#22c55e';
+    ctx.fillRect(rx - barW / 2, barY, Math.round(barW * pct), 5);
+    ctx.font = 'bold 7px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#fefce8';
+    ctx.fillText(label, rx, barY - 3);
+    ctx.textAlign = 'left';
+  } else {
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.8)';
+    ctx.fillRect(rx - 13, ry - 46, 26, 4);
+    ctx.fillStyle = kind === 'white_zetsu' ? '#4ade80' : '#a855f7';
+    ctx.fillRect(rx - 12, ry - 45, Math.round(24 * pct), 2);
+  }
+}
+
+function atkProgOrZero(state: FighterState, stateFrame: number): number {
+  const isSwinging =
+    state === 'm1_1' ||
+    state === 'm1_2' ||
+    state === 'm1_3' ||
+    state === 'm1_4' ||
+    state === 'heavy' ||
+    state === 'skill1' ||
+    state === 'skill2';
+  return isSwinging ? Math.min(1, stateFrame / 14) : 0;
+}
+
+function drawJuubiMadaraFigure(ctx: CanvasRenderingContext2D, tNow: number, atkProg: number) {
+  // White Six Paths robe, spiked white hair, glowing forehead eye, and 6 orbiting black Truth-Seeking Orbs!
+  drawFilledCirclePx(ctx, 0, -34, 30, 'rgba(168, 85, 247, 0.24)');
+  drawQuadPx(ctx, -11, -42, 11, -42, 14, -2, -14, -2, '#cbd5e1');
+  drawQuadPx(ctx, -9, -40, 9, -40, 12, -4, -12, -4, '#f8fafc');
+  // Black magatama collar markings
+  for (let i = -2; i <= 2; i++) {
+    drawFilledCirclePx(ctx, i * 3, -38 + Math.abs(i) * 0.5, 1.4, '#09090b');
+  }
+  // Head & spiky white hair
+  drawFilledCirclePx(ctx, 0, -50, 7.6, '#f8fafc');
+  drawSpikeLock(ctx, -4, -55, -14, -52, 4.2, '#e2e8f0', '#ffffff', '#64748b');
+  drawSpikeLock(ctx, 2, -57, 10, -64, 4.2, '#f8fafc', '#ffffff', '#64748b');
+  // Crimson forehead Rinne Sharingan + purple Rinnegan eyes
+  drawFilledCirclePx(ctx, 2, -53, 2.0, '#ef4444');
+  px(ctx, 2, -49.5, 2.6, 1.6, '#a855f7');
+  // Orbiting black Truth-Seeking Orbs
+  for (let i = 0; i < 6; i++) {
+    const a = tNow * 0.1 + (i * Math.PI * 2) / 6;
+    const ox = Math.cos(a) * 26;
+    const oy = -34 + Math.sin(a) * 18;
+    drawFilledCirclePx(ctx, ox, oy, 4.2, '#09090b');
+    drawFilledCirclePx(ctx, ox - 1, oy - 1, 1.4, '#c084fc');
+  }
+  // Six Paths black rod staff
+  const swing = atkProg > 0 ? Math.sin(atkProg * Math.PI) * 12 : 0;
+  drawLinePixels(ctx, 8, -28, 28 + swing, -46 + swing * 0.5, 2.6, '#09090b');
+  drawFilledCirclePx(ctx, 28 + swing, -46 + swing * 0.5, 3.2, '#a855f7');
+}
+
+function drawSusanooKuramaFigure(ctx: CanvasRenderingContext2D, tNow: number, atkProg: number) {
+  // Colossal golden Kurama fox encased in royal purple Susanoo samurai armor + greatsword!
+  drawKuramaBossFigure(ctx, tNow, atkProg);
+  ctx.save();
+  // Translucent royal purple Susanoo armor shell & winged pauldrons
+  ctx.strokeStyle = '#c084fc';
+  ctx.lineWidth = 2.6;
+  ctx.fillStyle = 'rgba(107, 33, 168, 0.42)';
+  ctx.beginPath();
+  ctx.roundRect(-24, -58, 48, 44, 8);
+  ctx.fill();
+  ctx.stroke();
+  // Susanoo samurai shoulder wings
+  drawQuadPx(ctx, -20, -48, -42, -70, -34, -34, -18, -32, 'rgba(147, 51, 234, 0.65)');
+  drawQuadPx(ctx, 20, -48, 42, -70, 34, -34, 18, -32, 'rgba(147, 51, 234, 0.65)');
+  // Giant glowing purple Susanoo katana!
+  const ang = -0.35 + (atkProg > 0 ? Math.sin(atkProg * Math.PI) * 1.4 : 0);
+  ctx.translate(18, -36);
+  ctx.rotate(ang);
+  drawQuadPx(ctx, 0, -4, 48, -6, 52, 0, 0, 4, '#a855f7');
+  drawLinePixels(ctx, 2, -1, 48, -2, 2.0, '#fdf4ff');
+  ctx.restore();
+}
+
+function drawBlackZetsuFigure(ctx: CanvasRenderingContext2D, tNow: number, atkProg: number) {
+  const bob = Math.sin(tNow * 0.14) * 2;
+  drawFilledCirclePx(ctx, 0, -28 + bob, 22, 'rgba(9, 9, 11, 0.5)');
+  // Pitch-black shadow-ooze body with swirling green tendrils
+  drawQuadPx(ctx, -10, -42 + bob, 10, -42 + bob, 12, -2 + bob, -12, -2 + bob, '#09090b');
+  drawFilledCirclePx(ctx, 0, -49 + bob, 7.2, '#09090b');
+  drawFilledCirclePx(ctx, 3, -50 + bob, 2.4, '#facc15');
+  drawLinePixels(ctx, -12, -12 + bob, -22, -32 + Math.sin(tNow * 0.2) * 5, 3.0, '#166534');
+  drawLinePixels(ctx, 10, -14 + bob, 22 + atkProg * 14, -28 + bob, 3.0, '#18181b');
+}
+
+function drawRabbitBeastFigure(ctx: CanvasRenderingContext2D, tNow: number, atkProg: number) {
+  // Colossal unstable white-and-violet Rabbit Tailed Beast with giant red eye & swirling TSO orbs!
+  const breathe = Math.sin(tNow * 0.12) * 3;
+  drawFilledCirclePx(ctx, 0, -34 + breathe, 36, 'rgba(192, 132, 252, 0.28)');
+  // Massive hulking pale-white unstable body
+  drawFilledCirclePx(ctx, 0, -32 + breathe, 24, '#e2e8f0');
+  drawFilledCirclePx(ctx, 0, -34 + breathe, 19, '#f8fafc');
+  // Giant twin rabbit-like ears / horns
+  drawSpikeLock(ctx, -10, -50 + breathe, -18, -76 + breathe, 5.2, '#cbd5e1', '#ffffff', '#4c1d95');
+  drawSpikeLock(ctx, 10, -50 + breathe, 18, -76 + breathe, 5.2, '#cbd5e1', '#ffffff', '#4c1d95');
+  // Colossal glowing crimson Rinne Sharingan core eye on chest/head
+  drawFilledCirclePx(ctx, 0, -38 + breathe, 8.2, '#09090b');
+  drawFilledCirclePx(ctx, 0, -38 + breathe, 6.4, '#ef4444');
+  drawFilledCirclePx(ctx, 0, -38 + breathe, 2.5, '#09090b');
+  // Swirling dark chakra tails & unstable arms erupting outward
+  for (let i = 0; i < 6; i++) {
+    const a = tNow * 0.15 + (i * Math.PI * 2) / 6;
+    const len = 34 + (atkProg > 0 ? 12 : 0);
+    drawLinePixels(ctx, 0, -28 + breathe, Math.cos(a) * len, -28 + Math.sin(a) * (len * 0.72), 4.0, i % 2 === 0 ? '#581c87' : '#09090b');
+    drawFilledCirclePx(ctx, Math.cos(a) * len, -28 + Math.sin(a) * (len * 0.72), 3.2, '#f43f5e');
+  }
 }

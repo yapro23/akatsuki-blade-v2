@@ -17,7 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { FIGHTERS, getFighterConfig } from '../game/fighters';
-import { FighterId, RaidId, RAIDS, StageId, STAGES } from '../game/types';
+import { FighterId, RaidId, RAIDS, StageId, STAGES, TITLES, TokenId, TOKENS } from '../game/types';
 import { OnlineRoomState } from '../online/netTypes';
 import {
   FriendRequestDoc,
@@ -44,6 +44,8 @@ interface OnlineHubModalProps {
   selectedStage: StageId;
   unlockedFighters: FighterId[];
   fighterLevels: Partial<Record<FighterId, number>>;
+  tokens?: Partial<Record<TokenId, number>>;
+  onFetchProfile?: (uid: string) => Promise<PlayerProfile | null>;
   initialTab?: HubTab;
   onSignIn: () => void;
   onSignOut: () => void;
@@ -87,6 +89,8 @@ export function OnlineHubModal({
   selectedStage,
   unlockedFighters,
   fighterLevels,
+  tokens = {},
+  onFetchProfile,
   initialTab = 'arena',
   onSignIn,
   onSignOut,
@@ -120,6 +124,21 @@ export function OnlineHubModal({
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(profile?.displayName ?? '');
   const [invitedUid, setInvitedUid] = useState<string | null>(null);
+  const [viewedProfile, setViewedProfile] = useState<PlayerProfile | null>(null);
+  const [loadingProfile, setLoadingProfile] = useState(false);
+
+  const sealTokens = tokens.six_paths_seal ?? 0;
+
+  const openFriendProfile = async (uid: string) => {
+    if (!onFetchProfile) return;
+    setLoadingProfile(true);
+    try {
+      const p = await onFetchProfile(uid);
+      if (p) setViewedProfile(p);
+    } finally {
+      setLoadingProfile(false);
+    }
+  };
 
   const incomingRequests = profile ? friendRequests.filter((r) => r.toUid === profile.uid) : [];
   const outgoingRequests = profile ? friendRequests.filter((r) => r.fromUid === profile.uid) : [];
@@ -275,6 +294,18 @@ export function OnlineHubModal({
                       <span className="font-display text-xl font-extrabold text-white leading-none truncate">
                         {profile.displayName}
                       </span>
+                      {profile.equippedTitle && TITLES[profile.equippedTitle] && (
+                        <span
+                          className="rounded px-1.5 py-0.5 text-[8px] font-black uppercase tracking-wider border leading-none shrink-0"
+                          style={{
+                            color: TITLES[profile.equippedTitle].color,
+                            backgroundColor: TITLES[profile.equippedTitle].bg,
+                            borderColor: TITLES[profile.equippedTitle].border,
+                          }}
+                        >
+                          {TITLES[profile.equippedTitle].label}
+                        </span>
+                      )}
                       <button
                         onClick={() => {
                           setNameDraft(profile.displayName);
@@ -408,8 +439,21 @@ export function OnlineHubModal({
                   {!room ? (
                     tab === 'raids' ? (
                       <div className="space-y-3.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 border border-yellow-400/40 bg-yellow-950/25 px-3.5 py-2 text-xs">
+                          <span className="text-yellow-100 font-semibold">
+                            Raid Token Inventory
+                          </span>
+                          <span className="inline-flex items-center gap-1.5 rounded border border-yellow-400/60 bg-yellow-500/20 px-2.5 py-0.5 font-mono-num font-bold text-yellow-200">
+                            {TOKENS.six_paths_seal.name}: {sealTokens}
+                          </span>
+                        </div>
                         {Object.values(RAIDS).map((rc) => {
-                          const reqCfg = getFighterConfig(rc.requiredFighter);
+                          const reqCfg = rc.requiredFighter ? getFighterConfig(rc.requiredFighter) : null;
+                          const tokenCost = rc.entryTokenCost ?? 0;
+                          const needsToken = rc.entryTokenId && tokenCost > 0;
+                          const hasTokens = !needsToken || sealTokens >= tokenCost;
+                          const maxPlayers = rc.maxPlayers ?? 3;
+                          const duoOnly = rc.requiresDuo === 'naruto_uchiha';
                           return (
                             <div
                               key={rc.id}
@@ -422,11 +466,18 @@ export function OnlineHubModal({
                                       className="font-pixel text-[8px] px-2 py-1 text-black uppercase"
                                       style={{ backgroundColor: rc.accent }}
                                     >
-                                      CO-OP BOSS RAID · 1–3 PLAYERS
+                                      {duoOnly
+                                        ? '2-PLAYER DUO RAID'
+                                        : `CO-OP BOSS RAID · 1–${maxPlayers} PLAYERS`}
                                     </span>
                                     <span className="font-pixel text-[8px] px-2 py-1 border border-white/25 bg-black/50 text-amber-200 uppercase">
                                       {rc.rewardBadge}
                                     </span>
+                                    {needsToken && (
+                                      <span className="font-pixel text-[8px] px-2 py-1 border border-yellow-400/70 bg-yellow-950/60 text-yellow-200 uppercase">
+                                        COST: {tokenCost}X SEAL TOKEN
+                                      </span>
+                                    )}
                                   </div>
                                   <h3 className="font-display text-3xl sm:text-4xl font-extrabold text-white mt-2 leading-none">
                                     {rc.title}
@@ -444,7 +495,7 @@ export function OnlineHubModal({
                                     +500 Coins
                                   </div>
                                   <div className="text-[10px] text-rose-200 mt-0.5">
-                                    {reqCfg.name}: <strong className="text-white">{rc.rewardLabel}</strong>
+                                    {reqCfg ? reqCfg.name : rc.requiredSeries ? `${rc.requiredSeries} Only` : 'Any Fighter'}: <strong className="text-white">{rc.rewardLabel}</strong>
                                   </div>
                                 </div>
                               </div>
@@ -452,25 +503,62 @@ export function OnlineHubModal({
                               <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
                                 <button
                                   onClick={() => onCreateRaid(rc.id)}
-                                  className="inline-flex items-center gap-2 px-5 py-2 text-[#120914] font-display text-xl font-extrabold tracking-wide border-2 border-white/75 cursor-pointer hover:brightness-110 transition"
+                                  disabled={!hasTokens}
+                                  className="inline-flex items-center gap-2 px-5 py-2 text-[#120914] font-display text-xl font-extrabold tracking-wide border-2 border-white/75 cursor-pointer hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed transition"
                                   style={{ backgroundColor: rc.accent }}
                                 >
                                   <Users className="w-4 h-4" />
-                                  <span>Host Co-Op Raid</span>
+                                  <span>
+                                    {needsToken
+                                      ? hasTokens
+                                        ? `Host Co-Op Raid (-${tokenCost} Token)`
+                                        : 'Need 1x Seal Token'
+                                      : 'Host Co-Op Raid'}
+                                  </span>
                                 </button>
-                                <button
-                                  onClick={() => onStartSoloRaid(rc.id)}
-                                  className="inline-flex items-center gap-2 px-4 py-2 bg-rose-700 hover:bg-rose-600 text-white font-display text-lg font-extrabold tracking-wide border border-white/40 cursor-pointer"
-                                >
-                                  <Flame className="w-4 h-4" />
-                                  <span>Play Solo Now</span>
-                                </button>
+                                {!duoOnly && (
+                                  <button
+                                    onClick={() => onStartSoloRaid(rc.id)}
+                                    disabled={!hasTokens}
+                                    className="inline-flex items-center gap-2 px-4 py-2 bg-rose-700 hover:bg-rose-600 disabled:opacity-40 disabled:cursor-not-allowed text-white font-display text-lg font-extrabold tracking-wide border border-white/40 cursor-pointer"
+                                  >
+                                    <Flame className="w-4 h-4" />
+                                    <span>{needsToken ? `Play Solo (-${tokenCost} Token)` : 'Play Solo Now'}</span>
+                                  </button>
+                                )}
+                                {duoOnly && (
+                                  <span className="text-[11px] font-bold text-amber-200">
+                                    Requires 2 players: Naruto + Madara (or Sasuke)
+                                  </span>
+                                )}
                               </div>
 
                               <div className="border-t border-white/10 pt-2.5 text-[11px] text-stone-300">
-                                <strong style={{ color: rc.accent }}>Character-Locked Reward:</strong> Only players who fight using{' '}
-                                <strong className="text-white">{reqCfg.name.toUpperCase()}</strong> unlock{' '}
-                                <strong className="text-amber-200">{rc.rewardLabel}</strong> in <strong className="text-white">Characters</strong>.
+                                {duoOnly ? (
+                                  <>
+                                    <strong style={{ color: rc.accent }}>Duo Raid Requirement:</strong> One player must pick{' '}
+                                    <strong className="text-white">Naruto</strong> and the other{' '}
+                                    <strong className="text-white">Madara or Sasuke</strong>. Both receive{' '}
+                                    <strong className="text-yellow-200">1x Six Paths Seal Token</strong> to unlock &quot;The Rabbit Goddess&quot;.
+                                  </>
+                                ) : reqCfg ? (
+                                  <>
+                                    <strong style={{ color: rc.accent }}>Character-Locked Reward:</strong> Only players who fight using{' '}
+                                    <strong className="text-white">{reqCfg.name.toUpperCase()}</strong> unlock{' '}
+                                    <strong className="text-amber-200">{rc.rewardLabel}</strong> in <strong className="text-white">Characters</strong>.
+                                  </>
+                                ) : rc.requiredSeries ? (
+                                  <>
+                                    <strong style={{ color: rc.accent }}>Series-Locked Reward:</strong> Any fighter can play, but only{' '}
+                                    <strong className="text-white">{rc.requiredSeries}</strong> fighters unlock{' '}
+                                    <strong className="text-amber-200">{rc.rewardLabel}</strong> (equip Title in <strong className="text-white">Characters</strong>).
+                                  </>
+                                ) : (
+                                  <>
+                                    <strong style={{ color: rc.accent }}>All-Character Raid Reward:</strong> Clear with <strong className="text-white">any fighter</strong> to unlock{' '}
+                                    <strong className="text-amber-200">{rc.rewardLabel}</strong> (equip Title in <strong className="text-white">Characters</strong>).
+                                  </>
+                                )}
                               </div>
                             </div>
                           );
@@ -597,13 +685,19 @@ export function OnlineHubModal({
                         </div>
                       )}
 
-                      {/* Player Slots (2 for Duel, 3 for Raid) */}
+                      {/* Player Slots (2 for Duel/Final Valley, 3 for other Raids) */}
+                      {(() => {
+                        const maxSlots =
+                          room.kind === 'raid'
+                            ? (RAIDS[room.raidId ?? 'taming_mahoraga'].maxPlayers ?? 3)
+                            : 2;
+                        return (
                       <div
                         className={`grid grid-cols-1 gap-3 ${
-                          room.kind === 'raid' ? 'md:grid-cols-3' : 'md:grid-cols-2'
+                          maxSlots === 3 ? 'md:grid-cols-3' : 'md:grid-cols-2'
                         }`}
                       >
-                        {Array.from({ length: room.kind === 'raid' ? 3 : 2 }).map((_, slot) => {
+                        {Array.from({ length: maxSlots }).map((_, slot) => {
                           const p = room.players[slot] ?? null;
                           const isMe = slot === yourSlot;
                           const cfg = p ? getFighterConfig(p.fighterId) : null;
@@ -654,8 +748,22 @@ export function OnlineHubModal({
                                     </span>
                                   )}
                                 </div>
-                                <div className="font-display text-xl font-extrabold text-white truncate mt-1">
-                                  {p ? p.displayName : 'Open slot'}
+                                <div className="flex items-center gap-1.5 flex-wrap mt-1">
+                                  <span className="font-display text-xl font-extrabold text-white truncate leading-none">
+                                    {p ? p.displayName : 'Open slot'}
+                                  </span>
+                                  {p?.equippedTitle && TITLES[p.equippedTitle] && (
+                                    <span
+                                      className="rounded px-1.5 py-0.5 text-[7px] font-black uppercase tracking-wider border leading-none"
+                                      style={{
+                                        color: TITLES[p.equippedTitle].color,
+                                        backgroundColor: TITLES[p.equippedTitle].bg,
+                                        borderColor: TITLES[p.equippedTitle].border,
+                                      }}
+                                    >
+                                      {TITLES[p.equippedTitle].label}
+                                    </span>
+                                  )}
                                 </div>
                                 <div className="text-[11px] text-stone-300 flex items-center justify-between gap-2">
                                   <span className="truncate">
@@ -693,6 +801,8 @@ export function OnlineHubModal({
                           );
                         })}
                       </div>
+                        );
+                      })()}
 
                       {/* Quick Invite Friends Inside Room */}
                       {room.players.some((p) => p === null) && friends.length > 0 && (
@@ -807,14 +917,41 @@ export function OnlineHubModal({
                           </div>
                         </div>
 
-                        {room.kind === 'raid' && yourSlot === 0 ? (
-                          <button
-                            onClick={onStartRaid}
-                            className="px-8 py-3 font-display text-2xl font-extrabold tracking-wide border-2 bg-amber-500 hover:bg-amber-400 border-amber-200 text-[#120914] cursor-pointer"
-                          >
-                            Launch Raid ({room.players.filter(Boolean).length}/3)
-                          </button>
-                        ) : (
+                        {room.kind === 'raid' && yourSlot === 0 ? (() => {
+                          const rCfg = RAIDS[room.raidId ?? 'taming_mahoraga'];
+                          const activePlayers = room.players.filter(Boolean);
+                          const isFv = rCfg.requiresDuo === 'naruto_uchiha';
+                          const hasNaruto = activePlayers.some((pl) => pl?.fighterId === 'naruto');
+                          const hasUchiha = activePlayers.some(
+                            (pl) => pl?.fighterId === 'madara' || pl?.fighterId === 'sasuke'
+                          );
+                          const duoReady = !isFv || (activePlayers.length === 2 && hasNaruto && hasUchiha);
+                          const maxSlots = rCfg.maxPlayers ?? 3;
+                          return (
+                            <div className="flex flex-col items-end gap-1.5">
+                              {isFv && (
+                                <div className="text-[10px] font-bold flex items-center gap-2">
+                                  <span className={hasNaruto ? 'text-emerald-300' : 'text-rose-300'}>
+                                    {hasNaruto ? '✓' : '✗'} Naruto
+                                  </span>
+                                  <span className={hasUchiha ? 'text-emerald-300' : 'text-rose-300'}>
+                                    {hasUchiha ? '✓' : '✗'} Madara/Sasuke
+                                  </span>
+                                  <span className={activePlayers.length === 2 ? 'text-emerald-300' : 'text-amber-200'}>
+                                    {activePlayers.length}/2 Players
+                                  </span>
+                                </div>
+                              )}
+                              <button
+                                onClick={onStartRaid}
+                                disabled={!duoReady}
+                                className="px-8 py-3 font-display text-2xl font-extrabold tracking-wide border-2 bg-amber-500 hover:bg-amber-400 disabled:opacity-40 disabled:cursor-not-allowed border-amber-200 text-[#120914] cursor-pointer"
+                              >
+                                Launch Raid ({activePlayers.length}/{maxSlots})
+                              </button>
+                            </div>
+                          );
+                        })() : (
                           <button
                             onClick={() => onToggleReady(!myReady)}
                             disabled={room.kind !== 'raid' && !room.players[1]}
@@ -932,14 +1069,19 @@ export function OnlineHubModal({
                               key={fr.id}
                               className="flex items-center justify-between gap-2 border border-white/15 bg-[#170f23] px-3.5 py-2.5"
                             >
-                              <div className="min-w-0">
+                              <button
+                                type="button"
+                                onClick={() => void openFriendProfile(friendUid)}
+                                className="min-w-0 text-left hover:opacity-85 cursor-pointer"
+                                title="View profile & equipped title"
+                              >
                                 <div className="font-display text-xl font-extrabold text-white leading-none truncate">
                                   {friendName}
                                 </div>
                                 <div className="font-mono-num text-[11px] text-stone-400 mt-0.5">
-                                  Code {friendCode}
+                                  Code {friendCode} · View Profile
                                 </div>
-                              </div>
+                              </button>
                               <div className="flex items-center gap-1.5 shrink-0">
                                 <button
                                   onClick={() => {
@@ -1040,6 +1182,82 @@ export function OnlineHubModal({
           </>
         )}
       </div>
+
+      {/* Friend Profile Card Overlay */}
+      {(viewedProfile || loadingProfile) && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4"
+          onClick={() => setViewedProfile(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl border-2 border-purple-400/60 bg-[#140d1f] p-5 text-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {loadingProfile && !viewedProfile ? (
+              <div className="py-8 text-center text-sm text-stone-300">Loading profile…</div>
+            ) : viewedProfile ? (
+              <div className="space-y-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-14 h-14 border-2 border-amber-300/60 bg-black overflow-hidden shrink-0">
+                      <PixelCanvasPortrait
+                        fighterId={viewedProfile.favoriteFighter || 'goku'}
+                        size={56}
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="font-display text-2xl font-extrabold text-white truncate leading-none">
+                        {viewedProfile.displayName}
+                      </h3>
+                      {viewedProfile.equippedTitle && TITLES[viewedProfile.equippedTitle] && (
+                        <span
+                          className="inline-block mt-1 rounded px-2 py-0.5 text-[9px] font-black uppercase tracking-wider border"
+                          style={{
+                            color: TITLES[viewedProfile.equippedTitle].color,
+                            backgroundColor: TITLES[viewedProfile.equippedTitle].bg,
+                            borderColor: TITLES[viewedProfile.equippedTitle].border,
+                          }}
+                        >
+                          {TITLES[viewedProfile.equippedTitle].label}
+                        </span>
+                      )}
+                      <div className="text-[11px] font-mono-num text-amber-200 mt-1">
+                        Code: {viewedProfile.friendCode}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => setViewedProfile(null)}
+                    className="p-1 text-stone-400 hover:text-white cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-center bg-black/40 border border-white/10 rounded-xl p-2.5 text-xs">
+                  <div>
+                    <div className="text-[9px] text-stone-400 uppercase font-bold">Record</div>
+                    <div className="font-mono-num font-bold text-emerald-300">
+                      {viewedProfile.wins}W / {viewedProfile.losses}L
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[9px] text-stone-400 uppercase font-bold">Main</div>
+                    <div className="font-bold text-white truncate">
+                      {getFighterConfig(viewedProfile.favoriteFighter || 'goku').name}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[9px] text-stone-400 uppercase font-bold">Status</div>
+                    <div className="font-bold uppercase text-[10px] text-sky-300">
+                      {viewedProfile.status.replace('_', ' ')}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -15,7 +15,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
-import { FighterId, StageId } from '../game/types';
+import { FighterId, StageId, TitleId } from '../game/types';
 
 export interface PlayerProfile {
   uid: string;
@@ -25,6 +25,7 @@ export interface PlayerProfile {
   wins: number;
   losses: number;
   status: 'online' | 'in_match' | 'offline';
+  equippedTitle?: TitleId | null;
 }
 
 export interface FriendRequestDoc {
@@ -170,17 +171,34 @@ export async function ensurePlayerProfile(
 
 export async function updateProfileSettings(
   uid: string,
-  updates: { displayName?: string; favoriteFighter?: FighterId; status?: PlayerProfile['status'] }
+  updates: {
+    displayName?: string;
+    favoriteFighter?: FighterId;
+    status?: PlayerProfile['status'];
+    equippedTitle?: TitleId | null;
+  }
 ): Promise<void> {
   if (!auth.currentUser || auth.currentUser.uid !== uid) return;
   const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
   if (updates.displayName !== undefined) payload.displayName = sanitizeDisplayName(updates.displayName);
   if (updates.favoriteFighter !== undefined) payload.favoriteFighter = updates.favoriteFighter;
   if (updates.status !== undefined) payload.status = updates.status;
+  if (updates.equippedTitle !== undefined) payload.equippedTitle = updates.equippedTitle;
   try {
     await updateDoc(doc(db, 'profiles', uid), payload);
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `profiles/${uid}`);
+  }
+}
+
+export async function fetchPlayerProfile(uid: string): Promise<PlayerProfile | null> {
+  if (!uid || !auth.currentUser) return null;
+  try {
+    const snap = await getDoc(doc(db, 'profiles', uid));
+    if (!snap.exists()) return null;
+    return snap.data() as PlayerProfile;
+  } catch {
+    return null;
   }
 }
 

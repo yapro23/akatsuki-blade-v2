@@ -16,6 +16,7 @@ import {
   RoundPhase,
   StageId,
   SummonRuntime,
+  TitleId,
 } from '../game/types';
 
 export interface OnlinePlayerSlot {
@@ -25,6 +26,7 @@ export interface OnlinePlayerSlot {
   fighterId: FighterId;
   level?: number;
   extraAbility?: ExtraAbilityId | null;
+  equippedTitle?: TitleId | null;
   ready: boolean;
   connected: boolean;
 }
@@ -52,7 +54,7 @@ export interface NetFighterSnapshot {
   displayHp: number;
   maxHpCurrent: number;
   awaken: number;
-  formLevel: 0 | 1 | 2;
+  formLevel: 0 | 1 | 2 | 3;
   state: FighterState;
   stateFrame: number;
   flashFrames: number;
@@ -78,9 +80,20 @@ export interface NetFighterSnapshot {
   cdDomain?: number;
   cdExtra?: number;
   level?: number;
+  title?: TitleId | null;
   extraAbility?: ExtraAbilityId | null;
   isKlmActive?: boolean;
-  visualVariant?: 'normal' | 'dark_shadow' | 'crimson_igris' | 'kurama_boss';
+  visualVariant?:
+    | 'normal'
+    | 'dark_shadow'
+    | 'crimson_igris'
+    | 'kurama_boss'
+    | 'mahito_boss'
+    | 'juubi_madara'
+    | 'susanoo_kurama'
+    | 'black_zetsu'
+    | 'kaguya_boss'
+    | 'rabbit_beast';
   isPlayingMahoraga?: boolean;
   name?: string;
 }
@@ -131,6 +144,7 @@ export type ClientWsMessage =
       fighterId: FighterId;
       level?: number;
       extraAbility?: ExtraAbilityId | null;
+      equippedTitle?: TitleId | null;
     }
   | {
       type: 'lobby:create';
@@ -139,6 +153,7 @@ export type ClientWsMessage =
       fighterId: FighterId;
       level?: number;
       extraAbility?: ExtraAbilityId | null;
+      equippedTitle?: TitleId | null;
     }
   | {
       type: 'lobby:createRaid';
@@ -147,6 +162,8 @@ export type ClientWsMessage =
       fighterId: FighterId;
       level?: number;
       extraAbility?: ExtraAbilityId | null;
+      equippedTitle?: TitleId | null;
+      tokenSpent?: boolean;
     }
   | {
       type: 'lobby:join';
@@ -154,6 +171,7 @@ export type ClientWsMessage =
       fighterId: FighterId;
       level?: number;
       extraAbility?: ExtraAbilityId | null;
+      equippedTitle?: TitleId | null;
     }
   | {
       type: 'lobby:quickmatch';
@@ -161,6 +179,7 @@ export type ClientWsMessage =
       fighterId: FighterId;
       level?: number;
       extraAbility?: ExtraAbilityId | null;
+      equippedTitle?: TitleId | null;
     }
   | { type: 'lobby:leave' }
   | {
@@ -168,6 +187,7 @@ export type ClientWsMessage =
       fighterId: FighterId;
       level?: number;
       extraAbility?: ExtraAbilityId | null;
+      equippedTitle?: TitleId | null;
     }
   | { type: 'lobby:stage'; stageId: StageId }
   | { type: 'lobby:ready'; ready: boolean }

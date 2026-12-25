@@ -55,7 +55,7 @@ export function BattleHud({
     onPointerCancel: () => onTouchChange({ [key]: false }),
   });
 
-  const isMaxForm = hud.p1.formLevel === 2;
+  const isMaxForm = hud.p1.hasExtraForm ? hud.p1.formLevel >= 3 : hud.p1.formLevel >= 2;
   const awakenPct = Math.max(0, Math.min(100, hud.p1.awaken));
   const nextThreshold = hud.p1.formLevel === 0 ? 50 : 100;
   const lowHp = p1Pct > 0 && p1Pct <= 25;
@@ -117,11 +117,13 @@ export function BattleHud({
                   )}
                   <span
                     className={`hidden sm:inline font-pixel text-[9px] truncate text-stroke-sm ${
-                      hud.p1.formLevel === 2
-                        ? 'text-amber-300'
-                        : hud.p1.formLevel === 1
-                          ? 'text-sky-300'
-                          : 'text-stone-400'
+                      hud.p1.formLevel === 3
+                        ? 'text-yellow-200'
+                        : hud.p1.formLevel === 2
+                          ? 'text-amber-300'
+                          : hud.p1.formLevel === 1
+                            ? 'text-sky-300'
+                            : 'text-stone-400'
                     }`}
                   >
                     {hud.p1.formName}
@@ -284,7 +286,7 @@ export function BattleHud({
                   </span>
                   <span
                     className={`hidden sm:inline font-pixel text-[9px] truncate text-stroke-sm ${
-                      hud.p2.formLevel === 2
+                      hud.p2.formLevel >= 2
                         ? 'text-amber-300'
                         : hud.p2.formLevel === 1
                           ? 'text-sky-300'
@@ -342,16 +344,16 @@ export function BattleHud({
                   <div
                     className="h-full ml-auto transition-all duration-100"
                     style={{
-                      width: `${hud.p2.formLevel === 2 ? 100 : hud.p2.awaken}%`,
+                      width: `${hud.p2.formLevel >= 2 ? 100 : hud.p2.awaken}%`,
                       background:
-                        hud.p2.formLevel === 2
+                        hud.p2.formLevel >= 2
                           ? 'linear-gradient(270deg, #f59e0b 0%, #fef08a 100%)'
                           : 'linear-gradient(270deg, #6366f1 0%, #38bdf8 100%)',
                     }}
                   />
                 </div>
                 <span className="font-pixel text-[8px] sm:text-[9px] tracking-wide whitespace-nowrap text-stone-300/85 text-stroke-sm">
-                  {hud.p2.formLevel === 2 ? 'MAX FORM' : `AWK ${hud.p2.awaken}%`}
+                  {hud.p2.formLevel === 3 ? 'FINAL FORM' : hud.p2.formLevel === 2 ? 'MAX FORM' : `AWK ${hud.p2.awaken}%`}
                 </span>
               </div>
 
@@ -751,7 +753,7 @@ export function BattleHud({
         <div className="hidden md:flex flex-col items-center gap-1.5">
           {(hud.p1.formLevel > 0 || hud.p1.isPlayingMahoraga) && (
             <div className="font-pixel text-[8px] sm:text-[9px] tracking-[0.2em] uppercase text-amber-300 text-stroke-sm">
-              ★ {hud.p1.formName} · {hud.p1.formLevel === 2 ? 'Final Form Moveset Active' : 'Form 1 Moveset Active'} ★
+              ★ {hud.p1.formName} · {hud.p1.formLevel === 3 ? '3rd Final Form Moveset Active' : hud.p1.formLevel === 2 ? 'Form 2 Moveset Active' : 'Form 1 Moveset Active'} ★
             </div>
           )}
           <div className="pointer-events-auto flex items-stretch gap-2">

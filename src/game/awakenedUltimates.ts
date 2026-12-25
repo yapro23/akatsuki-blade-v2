@@ -1017,10 +1017,84 @@ export const AWAKENED_ULTIMATES: Record<FighterId, FighterDualUltimates> = {
       detail: 'Giant Sun + Rhitta + 85 HP · 350 dmg',
     },
   },
+
+  kenjaku: {
+    form1: {
+      name: 'Reverse Cursed Technique',
+      shortLabel: 'RCT Heal',
+      roleLabel: 'ULTIMATE',
+      cooldownFrames: 340,
+      accent: '#22d3ee',
+      bright: '#ecfeff',
+      skyTop: '#083344',
+      skyBottom: '#06b6d4',
+      ultStyle: 'cruel_sun_ult',
+      damage: 0,
+      chipDamage: 0,
+      healAmount: 260,
+      description:
+        'Channels pure cyan positive energy to restore a massive chunk of HP and cleanse all active debuffs and stuns!',
+      detail: '+260 HP heal · cleanses all debuffs',
+    },
+    form2: {
+      name: "Tengen's Barrier Shatter",
+      shortLabel: 'Barrier Shatter',
+      roleLabel: 'ULTIMATE',
+      cooldownFrames: 420,
+      accent: '#991b1b',
+      bright: '#fecaca',
+      skyTop: '#09090b',
+      skyBottom: '#7f1d1d',
+      ultStyle: 'cruel_sun_ult',
+      damage: 255,
+      chipDamage: 52,
+      stunFrames: 46,
+      description:
+        'Unleashes a massive dark shockwave that shatters enemy summons and deals heavy arena-wide AoE damage!',
+      detail: '255 AoE dmg · destroys all enemy summons',
+    },
+  },
+
+  kaguya: {
+    form1: {
+      name: 'Gravity Dimension Crush',
+      shortLabel: 'Gravity Pin',
+      roleLabel: 'ULTIMATE',
+      cooldownFrames: 330,
+      accent: '#7e22ce',
+      bright: '#e9d5ff',
+      skyTop: '#0b0418',
+      skyBottom: '#3b0764',
+      ultStyle: 'cruel_sun_ult',
+      damage: 185,
+      chipDamage: 38,
+      stunFrames: 105,
+      description:
+        'Slams extreme gravity onto the entire stage, pinning enemies to the ground so they cannot jump or dash while taking continuous damage!',
+      detail: 'Stage-wide gravity pin + DoT',
+    },
+    form2: {
+      name: 'Expansive Truth-Seeking Orb',
+      shortLabel: 'Expansive TSO',
+      roleLabel: 'ULTIMATE',
+      cooldownFrames: 460,
+      accent: '#ef4444',
+      bright: '#fca5a5',
+      skyTop: '#050208',
+      skyBottom: '#4c0519',
+      ultStyle: 'cruel_sun_ult',
+      damage: 310,
+      chipDamage: 62,
+      stunFrames: 58,
+      description:
+        'Kaguya rises to the top of the screen and detonates a colossal expanding black-and-red Truth-Seeking Orb across the arena!',
+      detail: '310 catastrophic AoE · huge sphere',
+    },
+  },
 };
 
-export function getAwakenedUltimate(id: FighterId, formLevel: 0 | 1 | 2): AwakenedUltimateSpec | null {
+export function getAwakenedUltimate(id: FighterId, formLevel: 0 | 1 | 2 | 3): AwakenedUltimateSpec | null {
   if (formLevel === 0) return null;
   const dual = AWAKENED_ULTIMATES[id];
-  return formLevel === 2 ? dual.form2 : dual.form1;
+  return formLevel >= 2 ? dual.form2 : dual.form1;
 }

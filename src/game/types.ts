@@ -4,7 +4,83 @@ export type RoundPhase = 'INTRO' | 'FIGHT' | 'CUTIN' | 'DOMAIN_CLASH' | 'ROUND_E
 
 export type GameMode = '1P' | '2P' | 'TRAINING' | 'RAID';
 
-export type RaidId = 'taming_mahoraga' | 'arising_igris' | 'taming_kurama';
+export type RaidId =
+  | 'taming_mahoraga'
+  | 'arising_igris'
+  | 'taming_kurama'
+  | 'shibuya_incident'
+  | 'final_valley'
+  | 'rabbit_goddess';
+
+export type TitleId = 'special_grade' | 'progenitor_of_chakra' | 'rogue_ninja' | 'divine_general';
+
+export type TokenId = 'six_paths_seal';
+
+export interface TokenConfig {
+  id: TokenId;
+  name: string;
+  shortLabel: string;
+  color: string;
+  bg: string;
+  border: string;
+  sourceLabel: string;
+}
+
+export const TOKENS: Record<TokenId, TokenConfig> = {
+  six_paths_seal: {
+    id: 'six_paths_seal',
+    name: 'Six Paths Seal Token',
+    shortLabel: 'Six Paths Seal',
+    color: '#fef08a',
+    bg: 'rgba(113, 63, 18, 0.85)',
+    border: '#facc15',
+    sourceLabel: 'Clear "The Final Valley" 2-player raid (Naruto + Madara/Sasuke)',
+  },
+};
+
+export interface TitleConfig {
+  id: TitleId;
+  label: string;
+  color: string;
+  bg: string;
+  border: string;
+  sourceLabel: string;
+}
+
+export const TITLES: Record<TitleId, TitleConfig> = {
+  special_grade: {
+    id: 'special_grade',
+    label: 'SPECIAL GRADE',
+    color: '#e9d5ff',
+    bg: 'rgba(88, 28, 135, 0.88)',
+    border: '#c084fc',
+    sourceLabel: 'Clear "The Shibuya Incident" Raid with a JJK fighter',
+  },
+  progenitor_of_chakra: {
+    id: 'progenitor_of_chakra',
+    label: 'PROGENITOR OF CHAKRA',
+    color: '#fee2e2',
+    bg: 'rgba(76, 5, 25, 0.92)',
+    border: '#f43f5e',
+    sourceLabel: 'Clear "The Rabbit Goddess" 3-Phase Raid',
+  },
+  rogue_ninja: {
+    id: 'rogue_ninja',
+    label: 'ROGUE NINJA',
+    color: '#fca5a5',
+    bg: 'rgba(69, 10, 10, 0.92)',
+    border: '#ef4444',
+    sourceLabel: 'Redeem code "AKATSUKI"',
+  },
+  divine_general: {
+    id: 'divine_general',
+    label: 'DIVINE GENERAL',
+    color: '#fef08a',
+    bg: 'rgba(66, 32, 6, 0.92)',
+    border: '#facc15',
+    sourceLabel: 'Redeem code "MAHORAGA"',
+  },
+};
 
 export type ExtraAbilityId = 'summon_mahoraga' | 'summon_igris' | 'kurama_link_mode';
 
@@ -31,9 +107,19 @@ export interface RaidConfig {
   stageId: StageId;
   phase1Title: string;
   phase2Title: string;
+  phase3Title?: string;
   description: string;
-  requiredFighter: FighterId;
-  rewardId: ExtraAbilityId;
+  requiredFighter: FighterId | null;
+  requiredSeries?: string;
+  maxPlayers?: 2 | 3;
+  requiresDuo?: 'naruto_uchiha';
+  entryTokenId?: TokenId;
+  entryTokenCost?: number;
+  rewardTokenId?: TokenId;
+  rewardTokenQty?: number;
+  rewardId: ExtraAbilityId | null;
+  unlockFighterId?: FighterId;
+  unlockTitleId?: TitleId;
   rewardLabel: string;
   rewardBadge: string;
   accent: string;
@@ -77,7 +163,7 @@ export const EXTRA_ABILITIES: Record<ExtraAbilityId, ExtraAbilityConfig> = {
     name: 'Kurama Link Mode',
     shortLabel: 'KLM Form',
     description:
-      'Golden-yellow chakra form with black seal markings (+30% speed, +35% basic attack damage). Replaces your moveset with Chakra Claw Rush, Mini Tailed Beast Bomb, Planetary Rasengan, and Kurama Avatar Roar.',
+      'Unlocks a blazing 3rd Final Form (press G after Form 2 when Awaken is 100%). Turns Naruto into radiant golden-yellow chakra with black magatama cloak, fox-ear horns & 5 swaying tails (+35% speed, +45% damage). Replaces moveset with Chakra Claw Rush, Mini Tailed Beast Bomb, Planetary Rasengan, and Kurama Avatar Roar.',
     sourceLabel: 'Clear "Taming Kurama" Raid as Naruto (Equip at LV 15)',
     raidId: 'taming_kurama',
     kind: 'form',
@@ -142,11 +228,84 @@ export const RAIDS: Record<RaidId, RaidConfig> = {
     border: 'border-orange-400/75',
     bgGradient: 'from-[#261106] via-[#1e0c18] to-[#0f172a]',
   },
+  shibuya_incident: {
+    id: 'shibuya_incident',
+    title: 'The Shibuya Incident',
+    subtitle: 'P1: Jogo & Hanami · P2: Mahito · P3: Kenjaku',
+    stageId: 'shrine',
+    phase1Title: 'Jogo & Hanami',
+    phase2Title: 'Mahito',
+    phase3Title: 'Kenjaku',
+    description:
+      'Any fighter can join the raid, but ONLY Jujutsu Kaisen fighters unlock Kenjaku & the "Special Grade" title! Defeat Jogo and Hanami, survive Mahito & his transfigured minions, then topple Kenjaku.',
+    requiredFighter: null,
+    requiredSeries: 'Jujutsu Kaisen',
+    rewardId: null,
+    unlockFighterId: 'kenjaku',
+    unlockTitleId: 'special_grade',
+    rewardLabel: 'Kenjaku + "Special Grade" Title',
+    rewardBadge: 'JJK ONLY',
+    accent: '#c084fc',
+    border: 'border-purple-400/80',
+    bgGradient: 'from-[#1f0729] via-[#130820] to-[#080d1c]',
+  },
+  final_valley: {
+    id: 'final_valley',
+    title: 'The Final Valley',
+    subtitle: 'P1: Ten-Tails Madara · P2: Susanoo-Cloaked Kurama',
+    stageId: 'crater',
+    phase1Title: 'Ten-Tails Madara',
+    phase2Title: 'Susanoo Kurama',
+    description:
+      'Strictly 2-Player Co-Op! Only starts when one player uses NARUTO and the other uses MADARA or SASUKE. Clear both phases to earn 1x Six Paths Seal Token for BOTH players!',
+    requiredFighter: null,
+    maxPlayers: 2,
+    requiresDuo: 'naruto_uchiha',
+    rewardId: null,
+    rewardTokenId: 'six_paths_seal',
+    rewardTokenQty: 1,
+    rewardLabel: '1x Six Paths Seal Token',
+    rewardBadge: 'NARUTO + UCHIHA DUO',
+    accent: '#facc15',
+    border: 'border-yellow-400/80',
+    bgGradient: 'from-[#281b05] via-[#1c1026] to-[#090d1b]',
+  },
+  rabbit_goddess: {
+    id: 'rabbit_goddess',
+    title: 'The Rabbit Goddess',
+    subtitle: 'P1: Black & White Zetsu · P2: Kaguya · P3: Rabbit Beast',
+    stageId: 'mirror',
+    phase1Title: 'Zetsu Swarm',
+    phase2Title: 'Kaguya Otsutsuki',
+    phase3Title: 'Rabbit Tailed Beast',
+    description:
+      'Requires the host to spend 1x Six Paths Seal Token to open the lobby (any fighter can join once unlocked!). Defeat Zetsu, Kaguya (Ice/Lava shifts), and the Unstable Rabbit Beast to unlock Kaguya & "Progenitor of Chakra"!',
+    requiredFighter: null,
+    maxPlayers: 3,
+    entryTokenId: 'six_paths_seal',
+    entryTokenCost: 1,
+    rewardId: null,
+    unlockFighterId: 'kaguya',
+    unlockTitleId: 'progenitor_of_chakra',
+    rewardLabel: 'Kaguya + "Progenitor of Chakra" Title',
+    rewardBadge: '1× SEAL TOKEN',
+    accent: '#f43f5e',
+    border: 'border-rose-400/85',
+    bgGradient: 'from-[#2c0618] via-[#1b0b2b] to-[#090814]',
+  },
 };
 
 export const MAX_FIGHTER_LEVEL = 15;
 export const FORM1_UNLOCK_LEVEL = 5;
 export const FORM2_UNLOCK_LEVEL = 10;
+
+export function getForm1UnlockLevel(id: FighterId): number {
+  return id === 'kenjaku' || id === 'kaguya' ? 8 : FORM1_UNLOCK_LEVEL;
+}
+
+export function getForm2UnlockLevel(id: FighterId): number {
+  return id === 'kenjaku' || id === 'kaguya' ? 15 : FORM2_UNLOCK_LEVEL;
+}
 
 export function getLevelUpgradeCost(currentLevel: number): number {
   if (currentLevel >= MAX_FIGHTER_LEVEL) return 0;
@@ -227,7 +386,9 @@ export type FighterId =
   | 'killua'
   | 'jinwoo'
   | 'rengoku'
-  | 'escanor';
+  | 'escanor'
+  | 'kenjaku'
+  | 'kaguya';
 
 export type Rarity = 'common' | 'rare' | 'epic' | 'legendary' | 'mythic';
 
@@ -242,6 +403,7 @@ export type SummonKind =
   | 'susanoo_red'
   | 'kurama'
   | 'igris'
+  | 'ganesha'
   | 'vegeta_assist'
   | 'zoro_assist'
   | 'hollow_clone'
@@ -259,7 +421,9 @@ export type DomainKind =
   | 'gear5_sky'
   | 'baryon_realm'
   | 'soul_storm'
-  | 'susanoo_eclipse';
+  | 'susanoo_eclipse'
+  | 'womb_profusion'
+  | 'self_embodiment';
 
 export type FighterState =
   | 'idle'
@@ -634,7 +798,7 @@ export interface Afterimage {
   stateFrame: number;
   color: string;
   alpha: number;
-  formLevel: 0 | 1 | 2;
+  formLevel: 0 | 1 | 2 | 3;
 }
 
 export interface FighterRuntime {
@@ -649,7 +813,7 @@ export interface FighterRuntime {
   displayHp: number;
   maxHpCurrent: number;
   awaken: number; // 0 to 100
-  formLevel: 0 | 1 | 2; // 0 Base, 1 Form 1 (SSJ / Gear 2 / Six Eyes), 2 Peak (UI / Gear 5 / Infinite!)
+  formLevel: 0 | 1 | 2 | 3; // 0 Base, 1 Form 1, 2 Form 2, 3 Extra Final Form (e.g. KLM)
   baseConfig?: FighterConfig;
   mahoragaUnlocked?: boolean;
   isPlayingMahoraga?: boolean;
@@ -688,8 +852,19 @@ export interface FighterRuntime {
   cdExtra: number;
   extraAbility: ExtraAbilityId | null;
   level: number;
+  title?: TitleId | null;
   isKlmActive?: boolean;
-  visualVariant?: 'normal' | 'dark_shadow' | 'crimson_igris' | 'kurama_boss';
+  visualVariant?:
+    | 'normal'
+    | 'dark_shadow'
+    | 'crimson_igris'
+    | 'kurama_boss'
+    | 'mahito_boss'
+    | 'juubi_madara'
+    | 'susanoo_kurama'
+    | 'black_zetsu'
+    | 'kaguya_boss'
+    | 'rabbit_beast';
   comboCount: number;
   comboDamage: number;
   comboTimer: number;
@@ -720,6 +895,9 @@ export interface FighterRuntime {
 
 export interface RaidMinion {
   id: number;
+  kind?: 'knight' | 'jogo' | 'hanami' | 'mahito_minion' | 'cursed_spirit' | 'white_zetsu';
+  name?: string;
+  isBoss?: boolean;
   x: number;
   y: number;
   vx: number;
@@ -730,6 +908,7 @@ export interface RaidMinion {
   stateFrame: number;
   flashFrames: number;
   attackCd: number;
+  specialCd?: number;
 }
 
 export interface SummonRuntime {
@@ -836,7 +1015,31 @@ export interface Projectile {
     | 'miniBijuuBomb'
     | 'planetaryRasengan'
     | 'kuramaRoar'
-    | 'igrisCrimsonSlash';
+    | 'igrisCrimsonSlash'
+    | 'cursedSwarm'
+    | 'centipedeTrap'
+    | 'gravityCrush'
+    | 'ganeshaStomp'
+    | 'cursedBarrage'
+    | 'maximumUzumaki'
+    | 'miniUzumaki'
+    | 'barrierShatter'
+    | 'jogoFireBlast'
+    | 'jogoMeteor'
+    | 'hanamiRoots'
+    | 'mahitoBladeDash'
+    | 'mahitoBodyRepel'
+    | 'juubiLightningBeam'
+    | 'susanooPurpleSlash'
+    | 'ashBone'
+    | 'byakuganPulse'
+    | 'hairNeedle'
+    | 'vacuumFists'
+    | 'iceWorldPrison'
+    | 'lavaWorldEruption'
+    | 'kaguyaGravityCrush'
+    | 'godTreeRoots'
+    | 'expansiveTso';
   x: number;
   y: number;
   originX: number;
@@ -860,6 +1063,8 @@ export interface Projectile {
   impactDone?: boolean;
   multiHit?: boolean;
   pullTarget?: boolean;
+  delayFrames?: number;
+  guardBreak?: boolean;
   frame: number;
 }
 
@@ -935,7 +1140,7 @@ export interface CloneActor {
   facing: 1 | -1;
   state: FighterState;
   stateFrame: number;
-  formLevel: 0 | 1 | 2;
+  formLevel: 0 | 1 | 2 | 3;
   variant: CloneVariant;
   role: 'charger' | 'puncher' | 'thrower' | 'launcher';
   phase: ClonePhase;
@@ -1165,12 +1370,33 @@ export interface DomainClashHud {
   winner: 0 | 1 | null;
 }
 
+export interface BeamClashHud {
+  phase: 'CLASH' | 'RESOLVE';
+  p1Id: FighterId;
+  p1Name: string;
+  p1BeamName: string;
+  p1Color: string;
+  p1Bright: string;
+  p1Taps: number;
+  p2Id: FighterId;
+  p2Name: string;
+  p2BeamName: string;
+  p2Color: string;
+  p2Bright: string;
+  p2Taps: number;
+  meter: number; // 0 (P2 wins) to 100 (P1 wins), starts at 50; >=75 P1 wins, <=25 P2 wins
+  remainingSec: number;
+  collisionX: number;
+  collisionY: number;
+  winner: 0 | 1 | null;
+}
+
 export interface HudSnapshot {
   p1: {
     id: FighterId;
     name: string;
     series: string;
-    formLevel: 0 | 1 | 2;
+    formLevel: 0 | 1 | 2 | 3;
     formName: string;
     formBuffLabel: string;
     hp: number;
@@ -1186,10 +1412,12 @@ export interface HudSnapshot {
     nextFormReady: boolean;
     nextFormName: string;
     level?: number;
+    title?: TitleId | null;
     formLockedLevel?: number | null;
     isMahoragaSwapReady?: boolean;
     isPlayingMahoraga?: boolean;
     isKlmActive?: boolean;
+    hasExtraForm?: boolean;
     abilities: AbilityHudState[];
     extra?: AbilityHudState | null;
   };
@@ -1197,7 +1425,7 @@ export interface HudSnapshot {
     id: FighterId;
     name: string;
     series: string;
-    formLevel: 0 | 1 | 2;
+    formLevel: 0 | 1 | 2 | 3;
     formName: string;
     formBuffLabel: string;
     hp: number;
@@ -1209,7 +1437,18 @@ export interface HudSnapshot {
     comboDamage: number;
     guardPct: number;
     level?: number;
-    visualVariant?: 'normal' | 'dark_shadow' | 'crimson_igris' | 'kurama_boss';
+    title?: TitleId | null;
+    visualVariant?:
+      | 'normal'
+      | 'dark_shadow'
+      | 'crimson_igris'
+      | 'kurama_boss'
+      | 'mahito_boss'
+      | 'juubi_madara'
+      | 'susanoo_kurama'
+      | 'black_zetsu'
+      | 'kaguya_boss'
+      | 'rabbit_beast';
     statusBadges: Array<{ label: string; color: string; bg: string }>;
     accent: string;
   };
@@ -1221,12 +1460,13 @@ export interface HudSnapshot {
   callout: CalloutBanner | null;
   cutIn: CutInBanner | null;
   domainClash: DomainClashHud | null;
+  beamClash?: BeamClashHud | null;
   matchWinner: 0 | 1 | 'draw' | null;
   isTraining?: boolean;
   dummyBehavior?: DummyBehavior;
   raid?: {
     raidId: RaidId;
-    phase: 1 | 2;
+    phase: 1 | 2 | 3;
     bossName: string;
     partySize: number;
     allies: Array<{
@@ -1253,6 +1493,10 @@ export interface HudSnapshot {
     usedSukuna?: boolean;
     usedFighterId?: FighterId;
     unlockedReward?: ExtraAbilityId | null;
+    unlockedFighterId?: FighterId | null;
+    unlockedTitleId?: TitleId | null;
+    rewardTokenId?: TokenId | null;
+    rewardTokenQty?: number;
   } | null;
 }
 
@@ -1285,6 +1529,10 @@ export interface PersistentStats {
   fighterLevels: Partial<Record<FighterId, number>>;
   extraUnlocked: Partial<Record<FighterId, ExtraAbilityId[]>>;
   equippedExtra: Partial<Record<FighterId, ExtraAbilityId | null>>;
+  unlockedTitles?: TitleId[];
+  equippedTitle?: TitleId | null;
+  tokens?: Partial<Record<TokenId, number>>;
+  redeemedCodes?: string[];
 }
 
 export function createEmptyInput(): InputState {

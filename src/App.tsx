@@ -7,6 +7,7 @@ import {
   Cloud,
   Coins,
   Flame,
+  Gift,
   HelpCircle,
   Info,
   Lock,
@@ -57,15 +58,20 @@ import {
   STAGES,
   STARTER_UNLOCKED,
   STARTING_COINS,
+  TitleId,
+  TITLES,
   TITLE_KEY_ART,
+  TOKENS,
   TrainingConfig,
 } from './game/types';
+import { ACTIVE_CODES, formatCodeRewardMessage, normalizeRedeemCode } from './game/codes';
 import { FIGHTERS, getFighterConfig } from './game/fighters';
 import { FightingGameEngine } from './game/engine';
 import { sound } from './game/sound';
 import { PixelCanvasPortrait } from './components/PixelCanvasPortrait';
 import { BattleHud } from './components/BattleHud';
 import { CharactersScreen } from './components/CharactersScreen';
+import { CodesModal } from './components/CodesModal';
 import { ControlsModal } from './components/ControlsModal';
 import { DomainClashOverlay } from './components/DomainClashOverlay';
 import { FighterInfoModal } from './components/FighterInfoModal';
@@ -78,6 +84,7 @@ import {
   acceptFriendRequest,
   declineFriendRequest,
   ensurePlayerProfile,
+  fetchPlayerProfile,
   FriendRequestDoc,
   FriendshipDoc,
   MatchInviteDoc,
@@ -140,6 +147,10 @@ const DEFAULT_STATS: PersistentStats = {
   fighterLevels: {},
   extraUnlocked: {},
   equippedExtra: {},
+  unlockedTitles: [],
+  equippedTitle: null,
+  tokens: {},
+  redeemedCodes: [],
 };
 
 function loadStats(): PersistentStats {
@@ -167,6 +178,17 @@ function loadStats(): PersistentStats {
         parsed.extraUnlocked && typeof parsed.extraUnlocked === 'object' ? parsed.extraUnlocked : {},
       equippedExtra:
         parsed.equippedExtra && typeof parsed.equippedExtra === 'object' ? parsed.equippedExtra : {},
+      unlockedTitles: Array.isArray(parsed.unlockedTitles)
+        ? parsed.unlockedTitles.filter((t): t is TitleId => t in TITLES)
+        : [],
+      equippedTitle:
+        typeof parsed.equippedTitle === 'string' && parsed.equippedTitle in TITLES
+          ? (parsed.equippedTitle as TitleId)
+          : null,
+      tokens: parsed.tokens && typeof parsed.tokens === 'object' ? parsed.tokens : {},
+      redeemedCodes: Array.isArray(parsed.redeemedCodes)
+        ? Array.from(new Set(parsed.redeemedCodes.filter((c): c is string => typeof c === 'string').map(normalizeRedeemCode)))
+        : [],
     };
   } catch {
     return { ...DEFAULT_STATS, unlocked: [...STARTER_UNLOCKED] };
@@ -334,6 +356,7 @@ export default function App() {
   const [stageId, setStageId] = useState<StageId>('shrine');
   const [muted, setMuted] = useState(false);
   const [showControls, setShowControls] = useState(false);
+  const [showCodes, setShowCodes] = useState(false);
   const [infoFighterId, setInfoFighterId] = useState<FighterId | null>(null);
   const [trainingConfig, setTrainingConfig] = useState<TrainingConfig>(() => ({
     ...DEFAULT_TRAINING_CONFIG,
@@ -568,6 +591,7 @@ export default function App() {
         setOnlineFighter(prof.favoriteFighter || 'goku');
 
         // Load and merge permanent cloud save right on sign-in
+        let syncedTitle = prof.equippedTitle ?? latestSavePayloadRef.current.stats.equippedTitle ?? null;
         try {
           const merged = await loadAndMergeCloudSave(prof.uid, latestSavePayloadRef.current);
           setStats(merged.payload.stats);
@@ -577,6 +601,7 @@ export default function App() {
           if (merged.payload.stats.unlocked.includes(merged.payload.selectedFighter)) {
             setOnlineFighter(merged.payload.selectedFighter);
           }
+          syncedTitle = merged.payload.stats.equippedTitle ?? prof.equippedTitle ?? null;
           lastSavedFingerprintRef.current = merged.fingerprint;
           cloudSaveReadyRef.current = true;
           setSaveStatus('saved');
@@ -592,6 +617,7 @@ export default function App() {
           displayName: prof.displayName,
           friendCode: prof.friendCode,
           fighterId: prof.favoriteFighter || 'goku',
+          equippedTitle: syncedTitle,
         });
 
         cleanupSocial.push(
@@ -685,6 +711,7 @@ export default function App() {
           displayName: p.displayName,
           friendCode: p.friendCode,
           fighterId: p.favoriteFighter || 'goku',
+          equippedTitle: latestSavePayloadRef.current.stats.equippedTitle ?? p.equippedTitle ?? null,
         });
       }
     });
@@ -755,13 +782,17 @@ export default function App() {
               ? 'jinwoo'
               : raidId === 'taming_kurama'
                 ? 'naruto'
-                : 'megumi';
+                : raidId === 'shibuya_incident'
+                  ? 'kenjaku'
+                  : 'megumi';
           const raidBossName =
             raidId === 'arising_igris'
               ? 'COMMANDER IGRIS'
               : raidId === 'taming_kurama'
                 ? 'KURAMA BOSS'
-                : 'MAHORAGA BOSS';
+                : raidId === 'shibuya_incident'
+                  ? 'SHIBUYA CURSES'
+                  : 'MAHORAGA BOSS';
 
           const nextNet: ActiveOnlineMatch = {
             roomCode: msg.room.roomCode,
@@ -846,8 +877,16 @@ export default function App() {
             const raidId: RaidId = msg.stats.raidId ?? net.raidId ?? 'taming_mahoraga';
             const raidCfg = RAIDS[raidId];
             const raidCleared = net.kind === 'raid' && Boolean(msg.stats.raidCleared);
+            const seriesOk =
+              !raidCfg.requiredSeries || getFighterConfig(myFighterId).series === raidCfg.requiredSeries;
             const unlockedReward: ExtraAbilityId | null =
-              raidCleared && myFighterId === raidCfg.requiredFighter ? raidCfg.rewardId : null;
+              raidCleared && raidCfg.requiredFighter && raidCfg.rewardId && myFighterId === raidCfg.requiredFighter
+                ? raidCfg.rewardId
+                : null;
+            const unlockedFighterId: FighterId | null =
+              raidCleared && seriesOk && raidCfg.unlockFighterId ? raidCfg.unlockFighterId : null;
+            const unlockedTitleId: TitleId | null =
+              raidCleared && seriesOk && raidCfg.unlockTitleId ? raidCfg.unlockTitleId : null;
             const myCoins =
               net.kind === 'raid'
                 ? raidCleared
@@ -860,7 +899,7 @@ export default function App() {
                     : FIXED_PAYOUTS.online.loss;
             setStats((prev) => {
               let nextExtraUnlocked = prev.extraUnlocked;
-              if (unlockedReward) {
+              if (unlockedReward && raidCfg.requiredFighter) {
                 const targetFighter = raidCfg.requiredFighter;
                 const prevExtras = prev.extraUnlocked[targetFighter] ?? [];
                 if (!prevExtras.includes(unlockedReward)) {
@@ -870,12 +909,38 @@ export default function App() {
                   };
                 }
               }
+              const nextUnlocked =
+                unlockedFighterId && !prev.unlocked.includes(unlockedFighterId)
+                  ? [...prev.unlocked, unlockedFighterId]
+                  : prev.unlocked;
+              const prevTitles = prev.unlockedTitles ?? [];
+              const nextUnlockedTitles =
+                unlockedTitleId && !prevTitles.includes(unlockedTitleId)
+                  ? [...prevTitles, unlockedTitleId]
+                  : prevTitles;
+              const nextEquippedTitle =
+                prev.equippedTitle ?? unlockedTitleId ?? null;
+              const rewardTokenId = raidCleared && seriesOk ? (raidCfg.rewardTokenId ?? null) : null;
+              const rewardTokenQty = rewardTokenId ? (raidCfg.rewardTokenQty ?? 1) : 0;
+              const nextTokens = rewardTokenId
+                ? {
+                    ...(prev.tokens ?? {}),
+                    [rewardTokenId]: (prev.tokens?.[rewardTokenId] ?? 0) + rewardTokenQty,
+                  }
+                : prev.tokens;
+              if (unlockedTitleId && profileRef.current && prev.equippedTitle == null) {
+                void updateProfileSettings(profileRef.current.uid, { equippedTitle: unlockedTitleId });
+              }
               const next: PersistentStats = {
                 ...prev,
                 coins: prev.coins + myCoins,
+                unlocked: nextUnlocked,
                 totalWins: prev.totalWins + (msg.winnerSlot === (net.kind === 'raid' ? 0 : 1) ? 1 : 0),
                 matchesPlayed: prev.matchesPlayed + 1,
                 extraUnlocked: nextExtraUnlocked,
+                unlockedTitles: nextUnlockedTitles,
+                equippedTitle: nextEquippedTitle,
+                tokens: nextTokens,
               };
               saveStats(next);
               return next;
@@ -889,6 +954,10 @@ export default function App() {
                 usedFighterId: myFighterId,
                 usedSukuna: myFighterId === 'sukuna',
                 unlockedReward,
+                unlockedFighterId,
+                unlockedTitleId,
+                rewardTokenId: raidCleared && seriesOk ? (raidCfg.rewardTokenId ?? null) : null,
+                rewardTokenQty: raidCleared && seriesOk ? (raidCfg.rewardTokenQty ?? 0) : 0,
               },
             });
             setScreen('MATCH_END');
@@ -926,6 +995,19 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (showOnline) return;
+      // Prevent focused <select> dropdowns (e.g. Training Lab) from hijacking WASD/A -> Aizen typeahead!
+      if (screen === 'PLAYING' && document.activeElement instanceof HTMLSelectElement) {
+        if (
+          [
+            'KeyW', 'KeyA', 'KeyS', 'KeyD',
+            'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+            'Space', 'KeyJ', 'KeyK', 'KeyG', 'KeyQ', 'KeyF', 'KeyT', 'KeyY',
+            'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'ShiftLeft', 'ShiftRight',
+          ].includes(e.code)
+        ) {
+          document.activeElement.blur();
+        }
+      }
       if (
         ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code) &&
         (screen === 'PLAYING' || screen === 'PAUSED')
@@ -954,6 +1036,22 @@ export default function App() {
           setScreen('PLAYING');
         }
         return;
+      }
+
+      if (screen === 'PLAYING' && !e.repeat && hud.beamClash?.phase === 'CLASH') {
+        sound.unlock();
+        const net = onlineMatchRef.current;
+        if (['Space', 'Enter', 'KeyJ', 'KeyK', 'KeyZ', 'KeyX', 'Digit1', 'Digit2', 'Digit3', 'Digit4'].includes(e.code)) {
+          if (net && net.yourSlot !== 0) {
+            wsClient.send({ type: 'match:clashTap' });
+          } else {
+            const p2Key =
+              mode === '2P' &&
+              (e.code.startsWith('Arrow') || e.code === 'Enter' || e.code === 'Slash' || e.code === 'Period');
+            engineRef.current?.tapBeamClash(p2Key ? 1 : 0);
+          }
+          return;
+        }
       }
 
       if (screen === 'PLAYING' && !e.repeat && hud.phase === 'DOMAIN_CLASH') {
@@ -1036,14 +1134,22 @@ export default function App() {
           const raidId: RaidId = mStats.raidId ?? activeNet?.raidId ?? soloRaidId;
           const raidCfg = RAIDS[raidId];
           const usedFighterId: FighterId = mStats.usedFighterId ?? (activeNet ? activeNet.p1Fighter : p1Id);
+          const seriesOk =
+            !raidCfg.requiredSeries || getFighterConfig(usedFighterId).series === raidCfg.requiredSeries;
           const unlockedRewardNow: ExtraAbilityId | null =
-            isRaidClear && usedFighterId === raidCfg.requiredFighter ? raidCfg.rewardId : null;
+            isRaidClear && raidCfg.requiredFighter && raidCfg.rewardId && usedFighterId === raidCfg.requiredFighter
+              ? raidCfg.rewardId
+              : null;
+          const unlockedFighterNow: FighterId | null =
+            isRaidClear && seriesOk && raidCfg.unlockFighterId ? raidCfg.unlockFighterId : null;
+          const unlockedTitleNow: TitleId | null =
+            isRaidClear && seriesOk && raidCfg.unlockTitleId ? raidCfg.unlockTitleId : null;
 
           setStats((prev) => {
             const won = winner === 0;
             const newStreak = mode === '1P' ? (won ? prev.winStreak + 1 : 0) : prev.winStreak;
             let nextExtraUnlocked = prev.extraUnlocked;
-            if (unlockedRewardNow) {
+            if (unlockedRewardNow && raidCfg.requiredFighter) {
               const targetFighter = raidCfg.requiredFighter;
               const prevExtras = prev.extraUnlocked[targetFighter] ?? [];
               if (!prevExtras.includes(unlockedRewardNow)) {
@@ -1053,8 +1159,31 @@ export default function App() {
                 };
               }
             }
+            const nextUnlocked =
+              unlockedFighterNow && !prev.unlocked.includes(unlockedFighterNow)
+                ? [...prev.unlocked, unlockedFighterNow]
+                : prev.unlocked;
+            const prevTitles = prev.unlockedTitles ?? [];
+            const nextUnlockedTitles =
+              unlockedTitleNow && !prevTitles.includes(unlockedTitleNow)
+                ? [...prevTitles, unlockedTitleNow]
+                : prevTitles;
+            const nextEquippedTitle =
+              prev.equippedTitle ?? unlockedTitleNow ?? null;
+            const rewardTokenId = mStats.rewardTokenId ?? null;
+            const rewardTokenQty = mStats.rewardTokenQty ?? 0;
+            const nextTokens = rewardTokenId && rewardTokenQty > 0
+              ? {
+                  ...(prev.tokens ?? {}),
+                  [rewardTokenId]: (prev.tokens?.[rewardTokenId] ?? 0) + rewardTokenQty,
+                }
+              : prev.tokens;
+            if (unlockedTitleNow && profileRef.current && prev.equippedTitle == null) {
+              void updateProfileSettings(profileRef.current.uid, { equippedTitle: unlockedTitleNow });
+            }
             const next: PersistentStats = {
               ...prev,
+              unlocked: nextUnlocked,
               totalWins: prev.totalWins + (won ? 1 : 0),
               winStreak: newStreak,
               bestStreak: Math.max(prev.bestStreak, newStreak),
@@ -1062,6 +1191,9 @@ export default function App() {
               matchesPlayed: prev.matchesPlayed + 1,
               coins: prev.coins + mStats.coinsEarned,
               extraUnlocked: nextExtraUnlocked,
+              unlockedTitles: nextUnlockedTitles,
+              equippedTitle: nextEquippedTitle,
+              tokens: nextTokens,
             };
             saveStats(next);
             return next;
@@ -1102,7 +1234,8 @@ export default function App() {
               fighterId: a.fighterId,
               level: a.level,
               extraAbility: a.extraAbility,
-            }))
+            })),
+            net.yourSlot === 0 ? (stats.equippedTitle ?? null) : null
           );
         } else {
           engine.startMatch(net.p1Fighter, net.p2Fighter, net.stageId, '2P', difficulty, {
@@ -1110,6 +1243,8 @@ export default function App() {
             p2Level: net.p2Level,
             p1ExtraAbility: net.p1Extra,
             p2ExtraAbility: net.p2Extra,
+            p1Title: net.yourSlot === 0 ? (stats.equippedTitle ?? null) : null,
+            p2Title: net.yourSlot === 1 ? (stats.equippedTitle ?? null) : null,
           });
         }
       } else {
@@ -1118,13 +1253,14 @@ export default function App() {
         if (mode === 'RAID') {
           const lv = stats.fighterLevels[p1Id] ?? 1;
           const ex = stats.equippedExtra[p1Id] ?? null;
-          engine.startRaid(soloRaidId, stageId, p1Id, lv, ex, []);
+          engine.startRaid(soloRaidId, stageId, p1Id, lv, ex, [], stats.equippedTitle ?? null);
         } else {
           engine.startMatch(p1Id, p2Id, stageId, mode, difficulty, {
             p1Level: stats.fighterLevels[p1Id] ?? 1,
             p2Level: mode === '2P' ? (stats.fighterLevels[p2Id] ?? 1) : 1,
             p1ExtraAbility: stats.equippedExtra[p1Id] ?? null,
             p2ExtraAbility: mode === '2P' ? (stats.equippedExtra[p2Id] ?? null) : null,
+            p1Title: stats.equippedTitle ?? null,
           });
         }
         if (mode === 'TRAINING') {
@@ -1133,7 +1269,7 @@ export default function App() {
       }
       engineRef.current = engine;
     }
-  }, [screen, p1Id, p2Id, stageId, mode, difficulty, soloRaidId, trainingConfig, stats.fighterLevels, stats.equippedExtra, persistOnlineMatchRecord]);
+  }, [screen, p1Id, p2Id, stageId, mode, difficulty, soloRaidId, trainingConfig, stats.fighterLevels, stats.equippedExtra, stats.equippedTitle, persistOnlineMatchRecord]);
 
   const destroyEngine = () => {
     engineRef.current?.stop();
@@ -1201,7 +1337,9 @@ export default function App() {
     sound.unlock();
     if (slot === 0) setP1Id(fighterId);
     else setP2Id(fighterId);
-    engineRef.current?.setTrainingFighter(slot, fighterId);
+    const lv = Math.max(1, stats.fighterLevels[fighterId] ?? 1);
+    const ex = stats.equippedExtra[fighterId] ?? null;
+    engineRef.current?.setTrainingFighter(slot, fighterId, lv, ex);
   };
 
   const handlePickFighter = (id: FighterId) => {
@@ -1260,6 +1398,76 @@ export default function App() {
     });
   };
 
+  const handleEquipTitle = (titleId: TitleId | null) => {
+    sound.unlock();
+    sound.menuSelect();
+    setStats((prev) => {
+      const next: PersistentStats = {
+        ...prev,
+        equippedTitle: titleId,
+      };
+      saveStats(next);
+      return next;
+    });
+    if (profileRef.current) {
+      setProfile((prev) => (prev ? { ...prev, equippedTitle: titleId } : prev));
+      void updateProfileSettings(profileRef.current.uid, { equippedTitle: titleId });
+    }
+    if (roomRef.current) {
+      const chosen = stats.unlocked.includes(onlineFighter) ? onlineFighter : (stats.unlocked[0] ?? 'goku');
+      wsClient.send({
+        type: 'lobby:select',
+        fighterId: chosen,
+        level: stats.fighterLevels[chosen] ?? 1,
+        extraAbility: stats.equippedExtra[chosen] ?? null,
+        equippedTitle: titleId,
+      });
+    }
+  };
+
+  const handleRedeemCode = (
+    rawCode: string
+  ): { ok: boolean; status: 'success' | 'already' | 'invalid'; message: string } => {
+    const code = normalizeRedeemCode(rawCode);
+    if (!code || !(code in ACTIVE_CODES)) {
+      sound.menuSelect();
+      return { ok: false, status: 'invalid', message: 'Invalid Code!' };
+    }
+    const already = (stats.redeemedCodes ?? []).includes(code);
+    if (already) {
+      sound.menuSelect();
+      return { ok: false, status: 'already', message: 'Code Already Redeemed!' };
+    }
+    const reward = ACTIVE_CODES[code];
+    sound.menuConfirm();
+    setStats((prev) => {
+      const prevRedeemed = prev.redeemedCodes ?? [];
+      if (prevRedeemed.includes(code)) return prev;
+      const prevTitles = prev.unlockedTitles ?? [];
+      const nextTitles =
+        reward.titleId && !prevTitles.includes(reward.titleId)
+          ? [...prevTitles, reward.titleId]
+          : prevTitles;
+      const nextTokens =
+        reward.tokenId && (reward.tokenQty ?? 1) > 0
+          ? {
+              ...(prev.tokens ?? {}),
+              [reward.tokenId]: (prev.tokens?.[reward.tokenId] ?? 0) + (reward.tokenQty ?? 1),
+            }
+          : prev.tokens;
+      const next: PersistentStats = {
+        ...prev,
+        coins: prev.coins + (reward.coins ?? 0),
+        unlockedTitles: nextTitles,
+        tokens: nextTokens,
+        redeemedCodes: [...prevRedeemed, code],
+      };
+      saveStats(next);
+      return next;
+    });
+    return { ok: true, status: 'success', message: formatCodeRewardMessage(reward) };
+  };
+
   const handleEquipExtra = (fighterId: FighterId, extraId: ExtraAbilityId | null) => {
     sound.unlock();
     if (extraId !== null) {
@@ -1309,13 +1517,42 @@ export default function App() {
       : stats.unlocked.includes(p1Id)
         ? p1Id
         : (stats.unlocked[0] ?? 'goku');
+    const raidCfg = RAIDS[raidId];
+    if (raidCfg.requiresDuo === 'naruto_uchiha') {
+      setOnlineNotice('The Final Valley requires 2 players: Naruto + Madara (or Sasuke).');
+      return;
+    }
+    if (raidCfg.entryTokenId && (raidCfg.entryTokenCost ?? 0) > 0) {
+      const cost = raidCfg.entryTokenCost ?? 1;
+      const have = stats.tokens?.[raidCfg.entryTokenId] ?? 0;
+      if (have < cost) {
+        setOnlineNotice(`Need ${cost}x ${TOKENS[raidCfg.entryTokenId].name} to enter "${raidCfg.title}".`);
+        return;
+      }
+      setStats((prev) => {
+        const next: PersistentStats = {
+          ...prev,
+          tokens: {
+            ...(prev.tokens ?? {}),
+            [raidCfg.entryTokenId!]: Math.max(0, (prev.tokens?.[raidCfg.entryTokenId!] ?? 0) - cost),
+          },
+        };
+        saveStats(next);
+        return next;
+      });
+    }
     const bossFighter: FighterId =
       raidId === 'arising_igris'
         ? 'jinwoo'
         : raidId === 'taming_kurama'
           ? 'naruto'
-          : 'megumi';
-    const raidCfg = RAIDS[raidId];
+          : raidId === 'shibuya_incident'
+            ? 'kenjaku'
+            : raidId === 'final_valley'
+              ? 'madara'
+              : raidId === 'rabbit_goddess'
+                ? 'kaguya'
+                : 'megumi';
     setSoloRaidId(raidId);
     setP1Id(chosen);
     setP2Id(bossFighter);
@@ -1383,6 +1620,12 @@ export default function App() {
     if (screen !== 'PLAYING' || showOnlineLeaveMenu) return;
     if ((e.target as HTMLElement).closest('button,[role="dialog"]')) return;
     sound.unlock();
+    if (hud.beamClash?.phase === 'CLASH') {
+      const net = onlineMatchRef.current;
+      if (net && net.yourSlot !== 0) wsClient.send({ type: 'match:clashTap' });
+      else engineRef.current?.tapBeamClash(0);
+      return;
+    }
     if (hud.phase === 'DOMAIN_CLASH') {
       const net = onlineMatchRef.current;
       if (net) {
@@ -1462,6 +1705,7 @@ export default function App() {
       displayName: nextProf.displayName,
       friendCode: nextProf.friendCode,
       fighterId: onlineFighter,
+      equippedTitle: stats.equippedTitle ?? nextProf.equippedTitle ?? null,
     });
   };
 
@@ -1485,6 +1729,7 @@ export default function App() {
       fighterId: chosen,
       level: stats.fighterLevels[chosen] ?? 1,
       extraAbility: stats.equippedExtra[chosen] ?? null,
+      equippedTitle: stats.equippedTitle ?? null,
     });
   };
 
@@ -1499,6 +1744,7 @@ export default function App() {
       fighterId: chosen,
       level: stats.fighterLevels[chosen] ?? 1,
       extraAbility: stats.equippedExtra[chosen] ?? null,
+      equippedTitle: stats.equippedTitle ?? null,
     });
   };
 
@@ -1507,6 +1753,27 @@ export default function App() {
     setLobbyError(null);
     const chosen = stats.unlocked.includes(onlineFighter) ? onlineFighter : (stats.unlocked[0] ?? 'goku');
     const raidCfg = RAIDS[raidId];
+    let tokenSpent = false;
+    if (raidCfg.entryTokenId && (raidCfg.entryTokenCost ?? 0) > 0) {
+      const cost = raidCfg.entryTokenCost ?? 1;
+      const have = stats.tokens?.[raidCfg.entryTokenId] ?? 0;
+      if (have < cost) {
+        setLobbyError(`Need ${cost}x ${TOKENS[raidCfg.entryTokenId].name} to host "${raidCfg.title}".`);
+        return;
+      }
+      setStats((prev) => {
+        const next: PersistentStats = {
+          ...prev,
+          tokens: {
+            ...(prev.tokens ?? {}),
+            [raidCfg.entryTokenId!]: Math.max(0, (prev.tokens?.[raidCfg.entryTokenId!] ?? 0) - cost),
+          },
+        };
+        saveStats(next);
+        return next;
+      });
+      tokenSpent = true;
+    }
     wsClient.send({
       type: 'lobby:createRaid',
       raidId,
@@ -1514,6 +1781,8 @@ export default function App() {
       fighterId: chosen,
       level: stats.fighterLevels[chosen] ?? 1,
       extraAbility: stats.equippedExtra[chosen] ?? null,
+      equippedTitle: stats.equippedTitle ?? null,
+      tokenSpent,
     });
   };
 
@@ -1532,6 +1801,7 @@ export default function App() {
       fighterId: chosen,
       level: stats.fighterLevels[chosen] ?? 1,
       extraAbility: stats.equippedExtra[chosen] ?? null,
+      equippedTitle: stats.equippedTitle ?? null,
     });
   };
 
@@ -1552,6 +1822,7 @@ export default function App() {
         fighterId: id,
         level: stats.fighterLevels[id] ?? 1,
         extraAbility: stats.equippedExtra[id] ?? null,
+        equippedTitle: stats.equippedTitle ?? null,
       });
     }
     if (profileRef.current) {
@@ -1584,7 +1855,13 @@ export default function App() {
       );
     } else {
       pendingInviteRef.current = { friendUid, friendName };
-      wsClient.send({ type: 'lobby:create', isPublic: false, stageId, fighterId: onlineFighter });
+      wsClient.send({
+        type: 'lobby:create',
+        isPublic: false,
+        stageId,
+        fighterId: onlineFighter,
+        equippedTitle: stats.equippedTitle ?? null,
+      });
     }
   };
 
@@ -1877,6 +2154,17 @@ export default function App() {
                 <span>Open Packs</span>
               </button>
               <button
+                onClick={() => {
+                  sound.unlock();
+                  sound.menuSelect();
+                  setShowCodes(true);
+                }}
+                className="inline-flex items-center gap-2 px-5 py-3 text-lg font-bold tracking-wide text-purple-100 hover:text-white border-2 border-purple-400/70 bg-[#1d1030]/90 hover:bg-[#2a1746] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Gift className="w-5 h-5 text-purple-300" />
+                <span>Codes</span>
+              </button>
+              <button
                 onClick={handleOpenTraining}
                 className="inline-flex items-center gap-2 px-5 py-3 text-lg font-bold tracking-wide text-cyan-100 hover:text-white border-2 border-cyan-400/70 bg-[#0b1f29]/90 hover:bg-[#113140] transition-colors cursor-pointer whitespace-nowrap"
               >
@@ -1900,6 +2188,7 @@ export default function App() {
           stats={stats}
           onUpgradeFighter={handleUpgradeFighter}
           onEquipExtra={handleEquipExtra}
+          onEquipTitle={handleEquipTitle}
           onOpenRaid={handleOpenRaids}
           onOpenPacks={handleOpenPacks}
           onBack={handleBackToTitle}
@@ -2432,6 +2721,64 @@ export default function App() {
             />
           )}
 
+          {/* Beam Clash Tug-of-War Overlay */}
+          {screen === 'PLAYING' && hud.beamClash && (
+            <div
+              className="fixed inset-x-0 top-20 z-30 flex flex-col items-center px-4 pointer-events-none"
+              role="status"
+              aria-live="polite"
+            >
+              <div className="pointer-events-auto w-full max-w-lg rounded-2xl border-2 border-amber-300/90 bg-[#0d0816]/90 px-4 py-3 shadow-[0_0_40px_rgba(251,191,36,0.45)] backdrop-blur-sm">
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <span className="font-display text-3xl font-extrabold tracking-widest text-amber-300 animate-pulse leading-none">
+                    CLASH!
+                  </span>
+                  <span className="rounded bg-black/70 border border-amber-300/40 px-2 py-0.5 font-mono-num text-sm font-bold text-white">
+                    {hud.beamClash.phase === 'CLASH' ? `${hud.beamClash.remainingSec.toFixed(1)}s` : 'OVERPOWERED!'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[11px] font-bold mb-1">
+                  <span style={{ color: hud.beamClash.p1Bright }} className="truncate">
+                    {hud.beamClash.p1Name}: {hud.beamClash.p1BeamName} ({hud.beamClash.p1Taps})
+                  </span>
+                  <span style={{ color: hud.beamClash.p2Bright }} className="truncate">
+                    ({hud.beamClash.p2Taps}) {hud.beamClash.p2BeamName}: {hud.beamClash.p2Name}
+                  </span>
+                </div>
+                <div className="relative h-5 w-full rounded-full overflow-hidden border border-white/35 bg-slate-950">
+                  <div
+                    className="h-full transition-all duration-75"
+                    style={{
+                      width: `${Math.max(0, Math.min(100, hud.beamClash.meter))}%`,
+                      background: `linear-gradient(90deg, ${hud.beamClash.p1Color}, ${hud.beamClash.p1Bright})`,
+                    }}
+                  />
+                  {/* 25% and 75% instant-win threshold markers */}
+                  <div className="absolute top-0 bottom-0 left-1/4 w-0.5 bg-white/60" />
+                  <div className="absolute top-0 bottom-0 left-3/4 w-0.5 bg-white/60" />
+                  <div
+                    className="absolute top-0 bottom-0 w-1.5 -ml-[3px] bg-white shadow-[0_0_10px_#fff]"
+                    style={{ left: `${Math.max(0, Math.min(100, hud.beamClash.meter))}%` }}
+                  />
+                </div>
+                {hud.beamClash.phase === 'CLASH' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sound.unlock();
+                      const net = onlineMatchRef.current;
+                      if (net && net.yourSlot !== 0) wsClient.send({ type: 'match:clashTap' });
+                      else engineRef.current?.tapBeamClash(0);
+                    }}
+                    className="mt-2.5 w-full rounded-xl bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 py-1.5 font-display text-xl font-extrabold uppercase tracking-widest text-slate-950 shadow cursor-pointer active:scale-[0.98]"
+                  >
+                    MASH SPACE / TAP / CLICK!
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Online Leave / Menu Overlay (does not pause physics for opponent) */}
           {screen === 'PLAYING' && onlineMatch && showOnlineLeaveMenu && !showControls && !infoFighterId && (
             <div
@@ -2591,10 +2938,39 @@ export default function App() {
                   {matchResult.stats.isRaid && matchResult.stats.raidCleared && (() => {
                     const rId: RaidId = matchResult.stats.raidId ?? 'taming_mahoraga';
                     const rCfg = RAIDS[rId];
-                    const reqName = getFighterConfig(rCfg.requiredFighter).name.toUpperCase();
+                    const reqName = rCfg.requiredFighter
+                      ? getFighterConfig(rCfg.requiredFighter).name.toUpperCase()
+                      : null;
                     const unlockedId = matchResult.stats.unlockedReward ?? null;
                     const unlockedName = unlockedId ? EXTRA_ABILITIES[unlockedId].name : null;
                     const isForm = unlockedId ? EXTRA_ABILITIES[unlockedId].kind === 'form' : false;
+                    const unlockedFighterId = matchResult.stats.unlockedFighterId ?? null;
+                    const unlockedTitleId = matchResult.stats.unlockedTitleId ?? null;
+                    const rewardTokenId = matchResult.stats.rewardTokenId ?? null;
+                    const rewardTokenQty = matchResult.stats.rewardTokenQty ?? 0;
+                    if (rewardTokenId && rewardTokenQty > 0) {
+                      return (
+                        <div className="mt-2 px-3 py-1.5 border border-yellow-400/75 bg-yellow-500/20 text-xs font-bold text-yellow-100">
+                          {`REWARD: +${rewardTokenQty}x ${TOKENS[rewardTokenId].name}! Use it to unlock "The Rabbit Goddess".`}
+                        </div>
+                      );
+                    }
+                    if (!reqName && (unlockedFighterId || unlockedTitleId)) {
+                      const fName = unlockedFighterId ? getFighterConfig(unlockedFighterId).name.toUpperCase() : '';
+                      const tName = unlockedTitleId ? TITLES[unlockedTitleId].label : '';
+                      return (
+                        <div className="mt-2 px-3 py-1.5 border border-purple-400/70 bg-purple-500/20 text-xs font-bold text-purple-100">
+                          {`UNLOCKED: ${[fName, tName ? `"${tName}" TITLE` : ''].filter(Boolean).join(' & ')} (Equip Title in Characters)!`}
+                        </div>
+                      );
+                    }
+                    if (!reqName && rCfg.requiredSeries) {
+                      return (
+                        <div className="mt-2 px-3 py-1.5 border border-purple-400/60 bg-purple-500/15 text-xs font-bold text-purple-200">
+                          {`Clear "${rCfg.title}" using a ${rCfg.requiredSeries} fighter to unlock ${rCfg.rewardLabel}.`}
+                        </div>
+                      );
+                    }
                     return (
                       <div className="mt-2 px-3 py-1.5 border border-amber-400/60 bg-amber-500/15 text-xs font-bold text-amber-200">
                         {unlockedName
@@ -2707,6 +3083,8 @@ export default function App() {
           selectedStage={stageId}
           unlockedFighters={stats.unlocked}
           fighterLevels={stats.fighterLevels}
+          tokens={stats.tokens ?? {}}
+          onFetchProfile={fetchPlayerProfile}
           initialTab={onlineInitialTab}
           onSignIn={() => void handleSignIn()}
           onSignOut={() => void handleSignOut()}
@@ -2736,6 +3114,13 @@ export default function App() {
             setShowOnline(false);
             setOnlineInitialTab('arena');
           }}
+        />
+      )}
+      {showCodes && (
+        <CodesModal
+          redeemedCount={(stats.redeemedCodes ?? []).length}
+          onRedeem={handleRedeemCode}
+          onClose={() => setShowCodes(false)}
         />
       )}
       {showControls && <ControlsModal onClose={() => setShowControls(false)} />}

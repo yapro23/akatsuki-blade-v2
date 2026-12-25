@@ -66,6 +66,13 @@
           "type": "string",
           "enum": ["online", "in_match", "offline"]
         },
+        "equippedTitle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^[a-z_]+$",
+          "description": "Currently equipped title ID displayed on player profile or null."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -430,6 +437,25 @@
         "equippedExtra": {
           "type": "object",
           "description": "Map of fighterId to equipped ExtraAbilityId or null."
+        },
+        "unlockedTitles": {
+          "type": "array",
+          "description": "Unlocked player title IDs (bounded up to 32 entries)."
+        },
+        "equippedTitle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^[a-z_]+$",
+          "description": "Currently equipped title ID or null."
+        },
+        "tokens": {
+          "type": "object",
+          "description": "Map of raid token IDs (e.g. six_paths_seal) to non-negative integer counts."
+        },
+        "redeemedCodes": {
+          "type": "array",
+          "description": "Uppercase promo codes already redeemed by this player (bounded up to 128 entries)."
         },
         "selectedFighter": {
           "type": "string",

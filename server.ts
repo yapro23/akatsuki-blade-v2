@@ -35,10 +35,20 @@ const ALLOWED_FIGHTERS = new Set([
   'jinwoo',
   'rengoku',
   'escanor',
+  'kenjaku',
+  'kaguya',
 ]);
 const ALLOWED_STAGES = new Set(['shrine', 'bamboo', 'bridge', 'mirror', 'wisteria', 'crater']);
 const ALLOWED_EXTRAS = new Set(['summon_mahoraga', 'summon_igris', 'kurama_link_mode']);
-const ALLOWED_RAIDS = new Set(['taming_mahoraga', 'arising_igris', 'taming_kurama']);
+const ALLOWED_TITLES = new Set(['special_grade', 'progenitor_of_chakra', 'rogue_ninja', 'divine_general']);
+const ALLOWED_RAIDS = new Set([
+  'taming_mahoraga',
+  'arising_igris',
+  'taming_kurama',
+  'shibuya_incident',
+  'final_valley',
+  'rabbit_goddess',
+]);
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 interface ClientMeta {
@@ -49,6 +59,7 @@ interface ClientMeta {
   fighterId: string;
   level: number;
   extraAbility: string | null;
+  equippedTitle: string | null;
   roomCode: string | null;
   slot: 0 | 1 | 2 | null;
   authed: boolean;
@@ -60,10 +71,18 @@ interface RoomPlayer {
   rematch: boolean;
 }
 
+type ServerRaidId =
+  | 'taming_mahoraga'
+  | 'arising_igris'
+  | 'taming_kurama'
+  | 'shibuya_incident'
+  | 'final_valley'
+  | 'rabbit_goddess';
+
 interface Room {
   code: string;
   kind: 'duel' | 'raid';
-  raidId?: 'taming_mahoraga' | 'arising_igris' | 'taming_kurama';
+  raidId?: ServerRaidId;
   maxPlayers: 2 | 3;
   isPublic: boolean;
   stageId: string;
@@ -112,11 +131,25 @@ function sanitizeExtra(raw: unknown): string | null {
   return null;
 }
 
-function sanitizeRaid(raw: unknown): 'taming_mahoraga' | 'arising_igris' | 'taming_kurama' {
+function sanitizeTitle(raw: unknown): string | null {
+  if (typeof raw === 'string' && ALLOWED_TITLES.has(raw)) return raw;
+  return null;
+}
+
+function sanitizeRaid(raw: unknown): ServerRaidId {
   if (typeof raw === 'string' && ALLOWED_RAIDS.has(raw)) {
-    return raw as 'taming_mahoraga' | 'arising_igris' | 'taming_kurama';
+    return raw as ServerRaidId;
   }
   return 'taming_mahoraga';
+}
+
+function hasValidFinalValleyDuo(room: Room): boolean {
+  const active = room.players.filter((p): p is RoomPlayer => p !== null);
+  if (active.length !== 2) return false;
+  const f0 = active[0].meta.fighterId;
+  const f1 = active[1].meta.fighterId;
+  const isUchiha = (id: string) => id === 'madara' || id === 'sasuke';
+  return (f0 === 'naruto' && isUchiha(f1)) || (f1 === 'naruto' && isUchiha(f0));
 }
 
 function serializeRoom(room: Room) {
@@ -138,6 +171,7 @@ function serializeRoom(room: Room) {
             fighterId: p.meta.fighterId,
             level: p.meta.level,
             extraAbility: p.meta.extraAbility,
+            equippedTitle: p.meta.equippedTitle,
             ready: p.ready,
             connected: p.meta.ws.readyState === WebSocket.OPEN,
           }
@@ -282,6 +316,7 @@ async function bootstrap() {
       fighterId: 'goku',
       level: 1,
       extraAbility: null,
+      equippedTitle: null,
       roomCode: null,
       slot: null,
       authed: false,
@@ -317,6 +352,7 @@ async function bootstrap() {
         meta.fighterId = sanitizeFighter(msg.fighterId);
         meta.level = sanitizeLevel(msg.level);
         meta.extraAbility = sanitizeExtra(msg.extraAbility);
+        meta.equippedTitle = sanitizeTitle(msg.equippedTitle);
         meta.authed = true;
         return;
       }
@@ -332,6 +368,7 @@ async function bootstrap() {
         meta.fighterId = sanitizeFighter(msg.fighterId);
         meta.level = sanitizeLevel(msg.level);
         meta.extraAbility = sanitizeExtra(msg.extraAbility);
+        if (msg.equippedTitle !== undefined) meta.equippedTitle = sanitizeTitle(msg.equippedTitle);
         const room: Room = {
           code,
           kind: 'duel',
@@ -351,23 +388,42 @@ async function bootstrap() {
       }
 
       if (type === 'lobby:createRaid') {
+        const raidId = sanitizeRaid(msg.raidId);
+        if (raidId === 'rabbit_goddess' && msg.tokenSpent !== true) {
+          sendJson(ws, {
+            type: 'lobby:error',
+            message: 'Host must spend 1x Six Paths Seal Token to open The Rabbit Goddess raid.',
+          });
+          return;
+        }
         removeClientFromRoom(meta);
         const code = makeRoomCode();
         meta.fighterId = sanitizeFighter(msg.fighterId);
         meta.level = sanitizeLevel(msg.level);
         meta.extraAbility = sanitizeExtra(msg.extraAbility);
-        const raidId = sanitizeRaid(msg.raidId);
+        if (msg.equippedTitle !== undefined) meta.equippedTitle = sanitizeTitle(msg.equippedTitle);
         const defaultStage =
-          raidId === 'arising_igris' ? 'mirror' : raidId === 'taming_kurama' ? 'bamboo' : 'crater';
+          raidId === 'arising_igris' || raidId === 'rabbit_goddess'
+            ? 'mirror'
+            : raidId === 'taming_kurama'
+              ? 'bamboo'
+              : raidId === 'shibuya_incident'
+                ? 'shrine'
+                : 'crater';
+        const maxPlayers: 2 | 3 = raidId === 'final_valley' ? 2 : 3;
+        const players: Array<RoomPlayer | null> =
+          maxPlayers === 2
+            ? [{ meta, ready: true, rematch: false }, null]
+            : [{ meta, ready: true, rematch: false }, null, null];
         const room: Room = {
           code,
           kind: 'raid',
           raidId,
-          maxPlayers: 3,
+          maxPlayers,
           isPublic: false,
           stageId: sanitizeStage(msg.stageId ?? defaultStage),
           status: 'waiting',
-          players: [{ meta, ready: true, rematch: false }, null, null],
+          players,
           matchId: null,
           createdAt: Date.now(),
         };
@@ -383,6 +439,7 @@ async function bootstrap() {
         meta.fighterId = sanitizeFighter(msg.fighterId);
         meta.level = sanitizeLevel(msg.level);
         meta.extraAbility = sanitizeExtra(msg.extraAbility);
+        if (msg.equippedTitle !== undefined) meta.equippedTitle = sanitizeTitle(msg.equippedTitle);
         // Find an open public waiting duel room hosted by someone else
         let found: Room | null = null;
         for (const r of rooms.values()) {
@@ -449,6 +506,7 @@ async function bootstrap() {
         meta.fighterId = sanitizeFighter(msg.fighterId);
         meta.level = sanitizeLevel(msg.level);
         meta.extraAbility = sanitizeExtra(msg.extraAbility);
+        if (msg.equippedTitle !== undefined) meta.equippedTitle = sanitizeTitle(msg.equippedTitle);
         room.players[openIdx] = { meta, ready: false, rematch: false };
         room.status = 'waiting';
         meta.roomCode = room.code;
@@ -481,6 +539,7 @@ async function bootstrap() {
         meta.fighterId = sanitizeFighter(msg.fighterId);
         if (msg.level !== undefined) meta.level = sanitizeLevel(msg.level);
         if (msg.extraAbility !== undefined) meta.extraAbility = sanitizeExtra(msg.extraAbility);
+        if (msg.equippedTitle !== undefined) meta.equippedTitle = sanitizeTitle(msg.equippedTitle);
         if (room.kind === 'duel') myPlayer.ready = false;
         broadcastRoomState(room);
         return;
@@ -503,6 +562,14 @@ async function bootstrap() {
 
       if (type === 'raid:start') {
         if (room.kind === 'raid' && meta.slot === 0) {
+          if (room.raidId === 'final_valley' && !hasValidFinalValleyDuo(room)) {
+            sendJson(ws, {
+              type: 'lobby:error',
+              message:
+                'The Final Valley requires exactly 2 players: one using NARUTO and the other using MADARA or SASUKE!',
+            });
+            return;
+          }
           launchRoomMatch(room);
         }
         return;
@@ -513,7 +580,16 @@ async function bootstrap() {
         myPlayer.ready = true;
         const active = room.players.filter((p): p is RoomPlayer => p !== null);
         if (active.length >= (room.kind === 'raid' ? 1 : 2) && active.every((p) => p.rematch)) {
-          launchRoomMatch(room);
+          if (room.raidId === 'final_valley' && !hasValidFinalValleyDuo(room)) {
+            sendJson(ws, {
+              type: 'lobby:error',
+              message:
+                'The Final Valley requires NARUTO + MADARA (or SASUKE) to rematch!',
+            });
+            broadcastRoomState(room);
+          } else {
+            launchRoomMatch(room);
+          }
         } else {
           broadcastRoomState(room);
         }

@@ -15,14 +15,17 @@ import {
   EXTRA_ABILITIES,
   ExtraAbilityId,
   FighterId,
-  FORM1_UNLOCK_LEVEL,
-  FORM2_UNLOCK_LEVEL,
+  getForm1UnlockLevel,
+  getForm2UnlockLevel,
   getLevelDmgMult,
   getLevelHpMult,
   getLevelUpgradeCost,
   MAX_FIGHTER_LEVEL,
   PersistentStats,
   RARITY_META,
+  TitleId,
+  TITLES,
+  TOKENS,
 } from '../game/types';
 import { PixelCanvasPortrait } from './PixelCanvasPortrait';
 
@@ -30,6 +33,7 @@ interface CharactersScreenProps {
   stats: PersistentStats;
   onUpgradeFighter: (fighterId: FighterId) => void;
   onEquipExtra: (fighterId: FighterId, extraId: ExtraAbilityId | null) => void;
+  onEquipTitle: (titleId: TitleId | null) => void;
   onOpenRaid: () => void;
   onOpenPacks: () => void;
   onBack: () => void;
@@ -39,6 +43,7 @@ export function CharactersScreen({
   stats,
   onUpgradeFighter,
   onEquipExtra,
+  onEquipTitle,
   onOpenRaid,
   onOpenPacks,
   onBack,
@@ -68,8 +73,10 @@ export function CharactersScreen({
   const currentHp = Math.round(fighter.maxHp * hpMult);
   const nextHp = Math.round(fighter.maxHp * nextHpMult);
 
-  const form1Unlocked = level >= FORM1_UNLOCK_LEVEL;
-  const form2Unlocked = level >= FORM2_UNLOCK_LEVEL;
+  const form1ReqLv = getForm1UnlockLevel(fighter.id);
+  const form2ReqLv = getForm2UnlockLevel(fighter.id);
+  const form1Unlocked = level >= form1ReqLv;
+  const form2Unlocked = level >= form2ReqLv;
 
   const availableExtras = Object.values(EXTRA_ABILITIES).filter((ex) =>
     ex.allowedFighters.includes(fighter.id)
@@ -103,12 +110,18 @@ export function CharactersScreen({
               Characters
             </h1>
             <p className="text-[10px] text-slate-400 tracking-wide mt-0.5">
-              Upgrade HP, damage &amp; unlock forms (LV 5 / LV 10) · Equip Extra Abilities (Key 5)
+              Upgrade HP, damage &amp; unlock forms (LV 5/10 · Kenjaku &amp; Kaguya LV 8/15) · Extra Abilities &amp; Titles
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 rounded-lg border border-yellow-400/40 bg-yellow-500/10 px-2.5 py-1.5" title={TOKENS.six_paths_seal.sourceLabel}>
+            <Sparkles className="h-3.5 w-3.5 text-yellow-300" />
+            <span className="text-[11px] font-black text-yellow-200 tabular-nums">
+              {stats.tokens?.six_paths_seal ?? 0} Seal
+            </span>
+          </div>
           <div className="flex items-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-500/10 px-3 py-1.5">
             <Coins className="h-3.5 w-3.5 text-amber-300" />
             <span className="text-xs font-black text-amber-200 tabular-nums">
@@ -348,7 +361,7 @@ export function CharactersScreen({
               >
                 <div className="flex items-center justify-between">
                   <span className="text-[9px] font-black uppercase text-amber-300">
-                    LV {FORM1_UNLOCK_LEVEL}
+                    LV {form1ReqLv}
                   </span>
                   {form1Unlocked ? (
                     <Check className="h-3 w-3 text-amber-300" />
@@ -360,7 +373,7 @@ export function CharactersScreen({
                   {fighter.form1.name}
                 </div>
                 <div className="text-[9px] text-slate-300 mt-0.5">
-                  {form1Unlocked ? 'Unlocked' : `Need LV ${FORM1_UNLOCK_LEVEL}`}
+                  {form1Unlocked ? 'Unlocked' : `Need LV ${form1ReqLv}`}
                 </div>
               </div>
               <div
@@ -372,7 +385,7 @@ export function CharactersScreen({
               >
                 <div className="flex items-center justify-between">
                   <span className="text-[9px] font-black uppercase text-rose-300">
-                    LV {FORM2_UNLOCK_LEVEL}
+                    LV {form2ReqLv}
                   </span>
                   {form2Unlocked ? (
                     <Check className="h-3 w-3 text-rose-300" />
@@ -384,7 +397,7 @@ export function CharactersScreen({
                   {fighter.form2.name}
                 </div>
                 <div className="text-[9px] text-slate-300 mt-0.5">
-                  {form2Unlocked ? 'Unlocked' : `Need LV ${FORM2_UNLOCK_LEVEL}`}
+                  {form2Unlocked ? 'Unlocked' : `Need LV ${form2ReqLv}`}
                 </div>
               </div>
             </div>
@@ -415,6 +428,7 @@ export function CharactersScreen({
                   <div><span className="text-amber-300 font-semibold">Taming Mahoraga</span> · <span className="text-white">Sukuna</span> → Summon Mahoraga (Key 5)</div>
                   <div><span className="text-rose-300 font-semibold">Arising Igris</span> · <span className="text-white">Sung Jin-Woo</span> → Summon Igris (Key 5)</div>
                   <div><span className="text-orange-300 font-semibold">Taming Kurama</span> · <span className="text-white">Naruto</span> → Kurama Link Mode (LV 15 Form)</div>
+                  <div><span className="text-purple-300 font-semibold">The Shibuya Incident</span> · <span className="text-white">JJK Fighters</span> → Kenjaku + &quot;Special Grade&quot; Title</div>
                 </div>
               </div>
             ) : (
@@ -507,6 +521,90 @@ export function CharactersScreen({
                 );
               })
             )}
+          </div>
+
+          {/* Equippable Overhead Titles */}
+          <div className="rounded-xl border border-white/10 bg-slate-950/75 p-3.5 flex flex-col gap-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-black uppercase tracking-[0.14em] text-purple-300 flex items-center gap-1.5">
+                <Sparkles className="h-3.5 w-3.5" />
+                Overhead Title
+              </span>
+              {stats.equippedTitle && (
+                <button
+                  type="button"
+                  onClick={() => onEquipTitle(null)}
+                  className="text-[9px] font-bold uppercase tracking-wider text-slate-400 hover:text-white cursor-pointer"
+                >
+                  Unequip
+                </button>
+              )}
+            </div>
+            {(Object.keys(TITLES) as TitleId[]).map((tid) => {
+              const t = TITLES[tid];
+              const unlocked = (stats.unlockedTitles ?? []).includes(tid);
+              const equipped = stats.equippedTitle === tid;
+              return (
+                <div
+                  key={tid}
+                  className={`rounded-xl border p-3 flex items-center justify-between gap-2 ${
+                    equipped
+                      ? 'border-purple-400/75 bg-purple-500/20'
+                      : unlocked
+                        ? 'border-white/20 bg-white/5'
+                        : 'border-white/10 bg-white/5 opacity-75'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="rounded px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider border"
+                        style={{
+                          color: t.color,
+                          backgroundColor: t.bg,
+                          borderColor: `${t.color}88`,
+                        }}
+                      >
+                        {t.label}
+                      </span>
+                      {equipped && (
+                        <span className="text-[9px] font-black uppercase text-emerald-300">Active</span>
+                      )}
+                    </div>
+                    <p className="text-[10px] text-slate-400 mt-1">
+                      {unlocked
+                        ? 'Displays above your fighter in matches and decorates your online profile.'
+                        : t.sourceLabel}
+                    </p>
+                  </div>
+                  {unlocked ? (
+                    <button
+                      type="button"
+                      onClick={() => onEquipTitle(equipped ? null : tid)}
+                      className={`shrink-0 rounded-lg px-3 py-1.5 text-[10px] font-black uppercase tracking-wider cursor-pointer transition ${
+                        equipped
+                          ? 'bg-emerald-500/25 border border-emerald-400/50 text-emerald-100'
+                          : 'bg-purple-500 hover:bg-purple-400 text-white'
+                      }`}
+                    >
+                      {equipped ? 'Equipped' : 'Equip'}
+                    </button>
+                  ) : t.sourceLabel.startsWith('Redeem') ? (
+                    <span className="shrink-0 rounded-lg border border-amber-400/40 bg-amber-500/15 px-2.5 py-1.5 text-[10px] font-black uppercase tracking-wider text-amber-200">
+                      Code
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={onOpenRaid}
+                      className="shrink-0 rounded-lg border border-purple-400/50 bg-purple-500/20 hover:bg-purple-500/30 px-2.5 py-1.5 text-[10px] font-black uppercase tracking-wider text-purple-100 cursor-pointer"
+                    >
+                      Go to Raid
+                    </button>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
       </div>

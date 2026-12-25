@@ -517,6 +517,42 @@ export const FIGHTER_GUIDES: Record<FighterId, FighterGuideData> = {
     ],
     domainNumbers: () => `~305 combined dmg · chip 54`,
   },
+  kenjaku: {
+    summary: 'Ancient sorcerer in Pseudo-Geto robes wielding Cursed Spirit Manipulation, Anti-Gravity System, and Womb Profusion.',
+    playstyle: 'Zoner / Summoner · 3-Form Boss',
+    skill1Desc: 'Cursed Spirit Swarm: sends a ground wave of cursed spirits rushing forward to knock back enemies.',
+    skill1Hits: (c) => `${c.moves.skill1.damage} dmg ground wave · chip 18`,
+    skill2Desc: 'Playful Cloud Strike: rapid 3-hit melee flurry with the crimson three-section staff.',
+    skill2Hits: (c) => `3-hit staff combo · ~${Math.round(c.moves.skill2.damage * 1.15)} dmg`,
+    summonDesc: 'Centipede Trap: erupts giant centipede curses beneath the enemy to briefly stun them.',
+    summonEffect: 'Ground Trap + Stun',
+    summonNumbers: () => `78 dmg eruption · brief stun`,
+    domainDesc: 'Base: Guard-breaking purple palm dash · Form 1 (LV 8): Reverse Cursed Technique heal · Final (LV 15): Womb Profusion & Tengen Barrier Shatter.',
+    domainMechanics: [
+      'Form 1 unlocks at LV 8 · Final Form unlocks at LV 15',
+      'Final Form Key 3 triggers Domain Expansion: Womb Profusion',
+      'Final Form Key 4 shatters enemy summons and deals massive AoE',
+    ],
+    domainNumbers: () => `255 AoE shatter · +260 RCT heal in Form 1`,
+  },
+  kaguya: {
+    summary: 'Progenitor of Chakra wielding All-Killing Ash Bones, Amenominaka dimension shifts, and the Expansive Truth-Seeking Orb.',
+    playstyle: 'Mythic Goddess · 3-Form Boss',
+    skill1Desc: 'All-Killing Ash Bones: fires rapid guard-piercing grey bone projectiles that inflict heavy bone decay DoT.',
+    skill1Hits: () => `Guard-piercing bones + DoT`,
+    skill2Desc: 'Byakugan Chakra Pulse: shockwave ring that knocks back foes and stuns dashing or cloaked targets.',
+    skill2Hits: () => `76 dmg ring + stun`,
+    summonDesc: 'Hair Needle Barrage: rains dozens of hardened white hair needles downward in a wide cone.',
+    summonEffect: 'Wide Multi-Hit Cone',
+    summonNumbers: () => `7-needle barrage · heavy chip`,
+    domainDesc: 'Base: Yomotsu Hirasaka Portal Palm · Form 1 (LV 8): Amenominaka (Vacuum Fists, Ice Freeze, Lava Eruption, Gravity Crush) · Final (LV 15): God Tree Roots, Bone Storm, Infinite Tsukuyomi & Expansive TSO.',
+    domainMechanics: [
+      'Form 1 unlocks at LV 8 · Final Form unlocks at LV 15',
+      'Freezes solid in Ice World (2s) & stuns arena in Infinite Tsukuyomi (3s)',
+      'Final Form Key 4 unleashes the Expansive Truth-Seeking Orb!',
+    ],
+    domainNumbers: () => `310 Expansive TSO AoE · heals via God Tree`,
+  },
 };
 
 export function framesToSec(frames: number): string {

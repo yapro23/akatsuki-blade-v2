@@ -9,6 +9,10 @@ import {
   PersistentStats,
   StageId,
   STARTER_UNLOCKED,
+  TitleId,
+  TITLES,
+  TokenId,
+  TOKENS,
 } from '../game/types';
 
 export interface CloudSavePayload {
@@ -19,6 +23,8 @@ export interface CloudSavePayload {
 
 const VALID_FIGHTERS = new Set<string>(FIGHTERS.map((f) => f.id));
 const VALID_EXTRAS = new Set<string>(Object.keys(EXTRA_ABILITIES));
+const VALID_TITLES = new Set<string>(Object.keys(TITLES));
+const VALID_TOKENS = new Set<string>(Object.keys(TOKENS));
 const VALID_STAGES = new Set<StageId>(['shrine', 'bamboo', 'bridge', 'mirror', 'wisteria', 'crater']);
 const LAST_SYNC_UID_KEY = 'akatsuki_blade_last_save_uid_v1';
 
@@ -98,6 +104,48 @@ function sanitizeEquippedExtra(raw: unknown): Partial<Record<FighterId, ExtraAbi
   return out;
 }
 
+function sanitizeTitles(raw: unknown): TitleId[] {
+  if (!Array.isArray(raw)) return [];
+  return Array.from(
+    new Set(raw.filter((id): id is TitleId => typeof id === 'string' && VALID_TITLES.has(id)))
+  ).slice(0, 32);
+}
+
+function sanitizeEquippedTitle(raw: unknown, unlocked: TitleId[]): TitleId | null {
+  if (typeof raw === 'string' && VALID_TITLES.has(raw) && unlocked.includes(raw as TitleId)) {
+    return raw as TitleId;
+  }
+  return null;
+}
+
+function sanitizeTokens(raw: unknown): Partial<Record<TokenId, number>> {
+  const out: Partial<Record<TokenId, number>> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  let count = 0;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (count >= 16) break;
+    if (!VALID_TOKENS.has(k)) continue;
+    const qty = clampInt(v, 0, 999, 0);
+    if (qty > 0) {
+      out[k as TokenId] = qty;
+      count++;
+    }
+  }
+  return out;
+}
+
+function sanitizeRedeemedCodes(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return Array.from(
+    new Set(
+      raw
+        .filter((c): c is string => typeof c === 'string')
+        .map((c) => c.trim().toUpperCase())
+        .filter((c) => c.length >= 1 && c.length <= 40 && /^[A-Z0-9_-]+$/.test(c))
+    )
+  ).slice(0, 128);
+}
+
 export function sanitizeSavePayload(payload: CloudSavePayload): {
   totalWins: number;
   winStreak: number;
@@ -110,10 +158,15 @@ export function sanitizeSavePayload(payload: CloudSavePayload): {
   fighterLevels: Partial<Record<FighterId, number>>;
   extraUnlocked: Partial<Record<FighterId, ExtraAbilityId[]>>;
   equippedExtra: Partial<Record<FighterId, ExtraAbilityId | null>>;
+  unlockedTitles: TitleId[];
+  equippedTitle: TitleId | null;
+  tokens: Partial<Record<TokenId, number>>;
+  redeemedCodes: string[];
   selectedFighter: FighterId;
   selectedStage: StageId;
 } {
   const s = payload.stats;
+  const unlockedTitles = sanitizeTitles(s.unlockedTitles);
   return {
     totalWins: clampInt(s.totalWins, 0, 1_000_000),
     winStreak: clampInt(s.winStreak, 0, 1_000_000),
@@ -126,6 +179,10 @@ export function sanitizeSavePayload(payload: CloudSavePayload): {
     fighterLevels: sanitizeLevels(s.fighterLevels),
     extraUnlocked: sanitizeExtraUnlocked(s.extraUnlocked),
     equippedExtra: sanitizeEquippedExtra(s.equippedExtra),
+    unlockedTitles,
+    equippedTitle: sanitizeEquippedTitle(s.equippedTitle, unlockedTitles),
+    tokens: sanitizeTokens(s.tokens),
+    redeemedCodes: sanitizeRedeemedCodes(s.redeemedCodes),
     selectedFighter: sanitizeFighterId(payload.selectedFighter, 'goku'),
     selectedStage: sanitizeStageId(payload.selectedStage, 'shrine'),
   };
@@ -196,6 +253,14 @@ function mergeStats(
   const cloudScore = cloud.matchesPlayed + cloud.packsOpened + cloudLevelSum;
   const preferLocalCounters = isSameBrowserAccount ? localScore > cloudScore : localScore > cloudScore && local.matchesPlayed + local.packsOpened > 0;
 
+  const unlockedTitles = Array.from(
+    new Set<TitleId>([...(local.unlockedTitles ?? []), ...cloud.unlockedTitles])
+  ).filter((id) => VALID_TITLES.has(id)).slice(0, 32);
+  const equippedTitle = sanitizeEquippedTitle(
+    cloud.equippedTitle ?? local.equippedTitle ?? null,
+    unlockedTitles
+  );
+
   return {
     totalWins: Math.max(local.totalWins, cloud.totalWins),
     winStreak: preferLocalCounters ? local.winStreak : cloud.winStreak,
@@ -208,6 +273,12 @@ function mergeStats(
     fighterLevels,
     extraUnlocked,
     equippedExtra,
+    unlockedTitles,
+    equippedTitle,
+    tokens: preferLocalCounters ? sanitizeTokens(local.tokens) : cloud.tokens,
+    redeemedCodes: Array.from(
+      new Set<string>([...sanitizeRedeemedCodes(local.redeemedCodes), ...cloud.redeemedCodes])
+    ).slice(0, 128),
   };
 }
 
@@ -259,6 +330,10 @@ export async function loadAndMergeCloudSave(
         fighterLevels: clean.fighterLevels,
         extraUnlocked: clean.extraUnlocked,
         equippedExtra: clean.equippedExtra,
+        unlockedTitles: clean.unlockedTitles,
+        equippedTitle: clean.equippedTitle,
+        tokens: clean.tokens,
+        redeemedCodes: clean.redeemedCodes,
       },
       selectedFighter: clean.selectedFighter,
       selectedStage: clean.selectedStage,
@@ -281,6 +356,13 @@ export async function loadAndMergeCloudSave(
       fighterLevels: (raw.fighterLevels as Partial<Record<FighterId, number>>) ?? {},
       extraUnlocked: (raw.extraUnlocked as Partial<Record<FighterId, ExtraAbilityId[]>>) ?? {},
       equippedExtra: (raw.equippedExtra as Partial<Record<FighterId, ExtraAbilityId | null>>) ?? {},
+      unlockedTitles: sanitizeTitles(raw.unlockedTitles),
+      equippedTitle:
+        typeof raw.equippedTitle === 'string' && VALID_TITLES.has(raw.equippedTitle)
+          ? (raw.equippedTitle as TitleId)
+          : null,
+      tokens: sanitizeTokens(raw.tokens),
+      redeemedCodes: sanitizeRedeemedCodes(raw.redeemedCodes),
     },
     selectedFighter: raw.selectedFighter as FighterId,
     selectedStage: raw.selectedStage as StageId,

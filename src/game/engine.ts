@@ -5,6 +5,7 @@ import {
   AttackData,
   AwakenedMoveSpec,
   AwakenedUltimateSpec,
+  BeamClashHud,
   CalloutBanner,
   CloneActor,
   CloneVariant,
@@ -23,9 +24,9 @@ import {
   FighterRuntime,
   FighterState,
   FIXED_PAYOUTS,
-  FORM1_UNLOCK_LEVEL,
-  FORM2_UNLOCK_LEVEL,
   GameMode,
+  getForm1UnlockLevel,
+  getForm2UnlockLevel,
   getLevelDmgMult,
   getLevelHpMult,
   GRAVITY,
@@ -47,6 +48,8 @@ import {
   StageConfig,
   STAGES,
   SummonRuntime,
+  TitleId,
+  TITLES,
   TrainingConfig,
   WINS_NEEDED,
 } from './types';
@@ -58,6 +61,7 @@ import {
   drawCloneActor,
   drawDomainBackground,
   drawFighter,
+  drawShibuyaEntity,
   drawSummon,
 } from './spriteRenderer';
 import { drawCustomProjectile } from './customVfxRenderer';
@@ -257,6 +261,26 @@ export class FightingGameEngine {
     aiTapCooldown: number;
     winner: 0 | 1 | null;
   } | null = null;
+  private beamClash: {
+    phase: 'CLASH' | 'RESOLVE';
+    timer: number;
+    resolveTimer: number;
+    p1BeamName: string;
+    p2BeamName: string;
+    p1Color: string;
+    p1Bright: string;
+    p2Color: string;
+    p2Bright: string;
+    meter: number;
+    p1Taps: number;
+    p2Taps: number;
+    collisionX: number;
+    collisionY: number;
+    winner: 0 | 1 | null;
+    aiTapTimer: number;
+  } | null = null;
+  private dimensionMode: 'none' | 'ice' | 'lava' | 'tsukuyomi' = 'none';
+  private dimensionTimer = 0;
   private matchWinner: 0 | 1 | 'draw' | null = null;
   private matchEndEmitted = false;
   private lastHudPush = 0;
@@ -270,8 +294,10 @@ export class FightingGameEngine {
   private p2Level = 1;
   private p1ExtraAbility: ExtraAbilityId | null = null;
   private p2ExtraAbility: ExtraAbilityId | null = null;
+  private p1Title: TitleId | null = null;
+  private p2Title: TitleId | null = null;
   private raidId: RaidId = 'taming_mahoraga';
-  private raidPhase: 1 | 2 = 1;
+  private raidPhase: 1 | 2 | 3 = 1;
   private raidBossSpecialTimer = 180;
   private raidMinions: RaidMinion[] = [];
   private raidAllies: Array<{
@@ -338,6 +364,8 @@ export class FightingGameEngine {
       p2Level?: number;
       p1ExtraAbility?: ExtraAbilityId | null;
       p2ExtraAbility?: ExtraAbilityId | null;
+      p1Title?: TitleId | null;
+      p2Title?: TitleId | null;
     }
   ) {
     this.mode = mode;
@@ -347,6 +375,8 @@ export class FightingGameEngine {
     this.p2Level = Math.max(1, options?.p2Level ?? 1);
     this.p1ExtraAbility = options?.p1ExtraAbility ?? null;
     this.p2ExtraAbility = options?.p2ExtraAbility ?? null;
+    this.p1Title = options?.p1Title ?? null;
+    this.p2Title = options?.p2Title ?? null;
     this.raidAllies = [];
     this.raidAllySnapViews = [];
     this.raidMinions = [];
@@ -358,10 +388,12 @@ export class FightingGameEngine {
     ];
     this.fighters[0].level = this.p1Level;
     this.fighters[1].level = this.p2Level;
+    this.fighters[0].title = this.p1Title;
+    this.fighters[1].title = this.p2Title;
     this.fighters[0].extraAbility = this.isExtraAllowed(p1Id, this.p1ExtraAbility) ? this.p1ExtraAbility : null;
     this.fighters[1].extraAbility = this.isExtraAllowed(p2Id, this.p2ExtraAbility) ? this.p2ExtraAbility : null;
-    this.fighters[0].isKlmActive = this.shouldActivateKlm(this.fighters[0]);
-    this.fighters[1].isKlmActive = this.shouldActivateKlm(this.fighters[1]);
+    this.fighters[0].isKlmActive = false;
+    this.fighters[1].isKlmActive = false;
 
     this.roundNumber = 1;
     this.matchWinner = null;
@@ -378,6 +410,9 @@ export class FightingGameEngine {
     this.cutInOwnerIsDomain = false;
     this.pendingAiClashFrames = 0;
     this.domainClash = null;
+    this.beamClash = null;
+    this.dimensionMode = 'none';
+    this.dimensionTimer = 0;
     this.swapCooldowns = [0, 0];
     sound.stopDomainClashMusic();
     this.seedAmbientParticles();
@@ -402,7 +437,8 @@ export class FightingGameEngine {
       fighterId: FighterId;
       level: number;
       extraAbility: ExtraAbilityId | null;
-    }>
+    }>,
+    hostTitle: TitleId | null = null
   ) {
     this.mode = 'RAID';
     this.raidId = raidId;
@@ -414,12 +450,15 @@ export class FightingGameEngine {
     this.p2Level = 6;
     this.p1ExtraAbility = hostExtra;
     this.p2ExtraAbility = null;
+    this.p1Title = hostTitle;
+    this.p2Title = null;
 
     const partySize = 1 + allies.length;
     const hostF = makeFighter(0, getFighterConfig(hostFighterId));
     hostF.level = this.p1Level;
+    hostF.title = hostTitle;
     hostF.extraAbility = this.isExtraAllowed(hostFighterId, hostExtra) ? hostExtra : null;
-    hostF.isKlmActive = this.shouldActivateKlm(hostF);
+    hostF.isKlmActive = false;
 
     let bossF: FighterRuntime;
     this.raidMinions = [];
@@ -455,6 +494,86 @@ export class FightingGameEngine {
       bossF.maxHpCurrent = 2100 + (partySize - 1) * 850;
       bossF.hp = bossF.maxHpCurrent;
       bossF.displayHp = bossF.maxHpCurrent;
+    } else if (raidId === 'shibuya_incident') {
+      // Phase 1: Spawn BOTH Jogo & Hanami simultaneously; Kenjaku waits off-stage for Phase 3!
+      bossF = makeFighter(1, getFighterConfig('kenjaku'));
+      bossF.level = 10;
+      bossF.maxHpCurrent = 3600 + (partySize - 1) * 1500;
+      bossF.hp = bossF.maxHpCurrent;
+      bossF.displayHp = bossF.maxHpCurrent;
+      bossF.x = 640;
+      bossF.invulnFrames = 99999;
+      const jogoHp = 1650 + (partySize - 1) * 700;
+      const hanamiHp = 1750 + (partySize - 1) * 750;
+      this.raidMinions = [
+        {
+          id: this.nextId++,
+          kind: 'jogo',
+          name: 'JOGO',
+          isBoss: true,
+          x: 292,
+          y: GROUND_Y,
+          vx: 0,
+          facing: -1,
+          hp: jogoHp,
+          maxHp: jogoHp,
+          state: 'idle',
+          stateFrame: 0,
+          flashFrames: 0,
+          attackCd: 48,
+          specialCd: 72,
+        },
+        {
+          id: this.nextId++,
+          kind: 'hanami',
+          name: 'HANAMI',
+          isBoss: true,
+          x: 382,
+          y: GROUND_Y,
+          vx: 0,
+          facing: -1,
+          hp: hanamiHp,
+          maxHp: hanamiHp,
+          state: 'idle',
+          stateFrame: 12,
+          flashFrames: 0,
+          attackCd: 66,
+          specialCd: 95,
+        },
+      ];
+    } else if (raidId === 'final_valley') {
+      // Phase 1: Ten-Tails Madara (floating with black Truth-Seeking Orbs & lightning beams)
+      bossF = makeFighter(1, getFighterConfig('madara'));
+      bossF.level = 12;
+      bossF.formLevel = 2;
+      bossF.visualVariant = 'juubi_madara';
+      bossF.maxHpCurrent = 3200 + (partySize - 1) * 1400;
+      bossF.hp = bossF.maxHpCurrent;
+      bossF.displayHp = bossF.maxHpCurrent;
+    } else if (raidId === 'rabbit_goddess') {
+      // Phase 1: Black Zetsu + swarm of White Zetsu clones ambushing from the ground!
+      bossF = makeFighter(1, getFighterConfig('itachi'));
+      bossF.level = 11;
+      bossF.visualVariant = 'black_zetsu';
+      bossF.maxHpCurrent = 1650 + (partySize - 1) * 750;
+      bossF.hp = bossF.maxHpCurrent;
+      bossF.displayHp = bossF.maxHpCurrent;
+      const wzHp = 320 + (partySize - 1) * 140;
+      this.raidMinions = [0, 1, 2, 3].map((i) => ({
+        id: this.nextId++,
+        kind: 'white_zetsu',
+        name: 'WHITE ZETSU',
+        x: 245 + i * 52,
+        y: GROUND_Y,
+        vx: 0,
+        facing: -1,
+        hp: wzHp,
+        maxHp: wzHp,
+        state: 'idle',
+        stateFrame: i * 9,
+        flashFrames: 0,
+        attackCd: 34 + i * 18,
+      }));
     } else {
       // Taming Mahoraga Phase 1: Megumi
       bossF = makeFighter(1, getFighterConfig('megumi'));
@@ -470,7 +589,7 @@ export class FightingGameEngine {
       const af = makeFighter(0, getFighterConfig(a.fighterId));
       af.level = Math.max(1, a.level);
       af.extraAbility = this.isExtraAllowed(a.fighterId, a.extraAbility) ? a.extraAbility : null;
-      af.isKlmActive = this.shouldActivateKlm(af);
+      af.isKlmActive = false;
       const lvlHp = Math.round(af.config.maxHp * getLevelHpMult(af.level));
       af.maxHpCurrent = lvlHp;
       af.hp = lvlHp;
@@ -504,6 +623,9 @@ export class FightingGameEngine {
     this.cutInOwnerIsDomain = false;
     this.pendingAiClashFrames = 0;
     this.domainClash = null;
+    this.beamClash = null;
+    this.dimensionMode = 'none';
+    this.dimensionTimer = 0;
     this.swapCooldowns = [0, 0];
     sound.stopDomainClashMusic();
     this.seedAmbientParticles();
@@ -544,7 +666,7 @@ export class FightingGameEngine {
     return Boolean(cfg && cfg.allowedFighters.includes(fighterId));
   }
 
-  private shouldActivateKlm(f: FighterRuntime): boolean {
+  private hasKlmFormAvailable(f: FighterRuntime): boolean {
     return (
       f.config.id === 'naruto' &&
       f.extraAbility === 'kurama_link_mode' &&
@@ -571,13 +693,15 @@ export class FightingGameEngine {
             f.maxHpCurrent = 3200 + (partySize - 1) * 1300;
           } else if (this.raidId === 'taming_kurama') {
             f.maxHpCurrent = this.raidPhase === 1 ? 2100 + (partySize - 1) * 850 : 3500 + (partySize - 1) * 1450;
+          } else if (this.raidId === 'shibuya_incident') {
+            f.maxHpCurrent = 3600 + (partySize - 1) * 1500;
           } else {
             f.maxHpCurrent = this.raidPhase === 1 ? 2200 + (partySize - 1) * 900 : 3400 + (partySize - 1) * 1400;
           }
         } else {
           f.maxHpCurrent = lvlHp;
         }
-        f.isKlmActive = this.shouldActivateKlm(f);
+        f.isKlmActive = false;
         f.mahoragaUnlocked = false;
         f.isPlayingMahoraga = false;
         if (f.baseConfig) f.config = f.baseConfig;
@@ -587,8 +711,16 @@ export class FightingGameEngine {
           f.config = f.baseConfig;
           f.isPlayingMahoraga = false;
         }
-        f.isKlmActive = this.shouldActivateKlm(f);
-        f.maxHpCurrent = lvlHp + (f.formLevel === 2 ? (f.config.form2.hpBonus ?? 0) : f.formLevel === 1 ? (f.config.form1.hpBonus ?? 0) : 0);
+        f.isKlmActive = f.formLevel === 3 && this.hasKlmFormAvailable(f);
+        f.maxHpCurrent =
+          lvlHp +
+          (f.formLevel === 3
+            ? (f.config.form2.hpBonus ?? 180) + 220
+            : f.formLevel === 2
+              ? (f.config.form2.hpBonus ?? 0)
+              : f.formLevel === 1
+                ? (f.config.form1.hpBonus ?? 0)
+                : 0);
       }
       f.hp = f.maxHpCurrent;
       f.displayHp = f.maxHpCurrent;
@@ -638,6 +770,9 @@ export class FightingGameEngine {
     this.cutInOwnerIsDomain = false;
     this.pendingAiClashFrames = 0;
     this.domainClash = null;
+    this.beamClash = null;
+    this.dimensionMode = 'none';
+    this.dimensionTimer = 0;
     this.swapCooldowns = [0, 0];
     sound.stopDomainClashMusic();
     this.roundTimerFrames = ROUND_TIME * 60;
@@ -756,14 +891,26 @@ export class FightingGameEngine {
     this.pushHud(true);
   }
 
-  public setTrainingFighter(slot: 0 | 1, fighterId: FighterId) {
+  public setTrainingFighter(
+    slot: 0 | 1,
+    fighterId: FighterId,
+    level = 1,
+    extraAbility: ExtraAbilityId | null = null
+  ) {
     if (this.mode !== 'TRAINING') return;
     const prevX = this.fighters[slot].x;
     const prevFacing = this.fighters[slot].facing;
     const next = makeFighter(slot, getFighterConfig(fighterId));
+    next.level = Math.max(1, level);
+    next.extraAbility = this.isExtraAllowed(fighterId, extraAbility) ? extraAbility : null;
+    next.isKlmActive = false;
     next.x = prevX;
     next.y = GROUND_Y;
     next.facing = prevFacing;
+    const lvlHp = Math.round(next.config.maxHp * getLevelHpMult(next.level));
+    next.maxHpCurrent = lvlHp;
+    next.hp = lvlHp;
+    next.displayHp = lvlHp;
     if (slot === 0 && this.trainingConfig.infiniteAwaken) {
       next.awaken = MAX_AWAKEN;
     }
@@ -870,6 +1017,7 @@ export class FightingGameEngine {
       f.cdDomain = src.cdDomain ?? 0;
       f.cdExtra = src.cdExtra ?? 0;
       f.level = src.level ?? f.level;
+      f.title = src.title ?? null;
       f.extraAbility = src.extraAbility ?? null;
       f.isKlmActive = Boolean(src.isKlmActive);
       f.visualVariant = src.visualVariant;
@@ -914,6 +1062,7 @@ export class FightingGameEngine {
         existing.cdDomain = src.cdDomain ?? 0;
         existing.cdExtra = src.cdExtra ?? 0;
         existing.level = src.level ?? 1;
+        existing.title = src.title ?? null;
         existing.extraAbility = src.extraAbility ?? null;
         existing.isKlmActive = Boolean(src.isKlmActive);
         existing.visualVariant = src.visualVariant;
@@ -976,6 +1125,7 @@ export class FightingGameEngine {
       cdDomain: Math.max(0, Math.round(f.cdDomain)),
       cdExtra: Math.max(0, Math.round(f.cdExtra)),
       level: f.level,
+      title: f.title ?? null,
       extraAbility: f.extraAbility,
       isKlmActive: Boolean(f.isKlmActive),
       visualVariant: f.visualVariant,
@@ -1065,6 +1215,10 @@ export class FightingGameEngine {
   }
 
   public registerClashTap(slot: 0 | 1) {
+    if (this.beamClash && this.beamClash.phase === 'CLASH') {
+      this.tapBeamClash(slot);
+      return;
+    }
     const dc = this.domainClash;
     if (!dc || this.phase !== 'DOMAIN_CLASH' || dc.phase !== 'MASH') return;
     sound.ensureDomainClashPlaying();
@@ -1084,6 +1238,169 @@ export class FightingGameEngine {
     if (dc.meter >= 98) this.finishDomainClash(0);
     else if (dc.meter <= 2) this.finishDomainClash(1);
     this.pushHud(true);
+  }
+
+  public tapBeamClash(slot: 0 | 1 | 2) {
+    const bc = this.beamClash;
+    if (!bc || bc.phase !== 'CLASH') return;
+    const isP1Side = slot !== 1 || this.mode === 'RAID';
+    const push = 4.8;
+    if (isP1Side) {
+      bc.p1Taps++;
+      bc.meter = clamp(bc.meter + push, 0, 100);
+    } else {
+      bc.p2Taps++;
+      bc.meter = clamp(bc.meter - push, 0, 100);
+    }
+    const f0 = this.fighters[0];
+    const f1 = this.fighters[1];
+    const loX = Math.min(f0.x, f1.x) + 32;
+    const hiX = Math.max(f0.x, f1.x) - 32;
+    bc.collisionX = loX < hiX ? loX + ((hiX - loX) * bc.meter) / 100 : (f0.x + f1.x) * 0.5;
+    this.spawnSparks(
+      bc.collisionX,
+      bc.collisionY,
+      isP1Side ? bc.p1Bright : bc.p2Bright,
+      '#ffffff',
+      6
+    );
+    this.triggerShake(3.2, 5);
+    sound.clashMashTap(isP1Side ? bc.meter / 100 : (100 - bc.meter) / 100);
+    if (bc.meter >= 75) {
+      this.finishBeamClash(0);
+    } else if (bc.meter <= 25) {
+      this.finishBeamClash(1);
+    }
+    this.pushHud(true);
+  }
+
+  private finishBeamClash(winner: 0 | 1) {
+    const bc = this.beamClash;
+    if (!bc || bc.phase === 'RESOLVE') return;
+    bc.phase = 'RESOLVE';
+    bc.winner = winner;
+    bc.resolveTimer = 48;
+    bc.meter = winner === 0 ? 100 : 0;
+
+    const winF = this.fighters[winner];
+    const loseF = this.fighters[winner === 0 ? 1 : 0];
+    winF.invulnFrames = 72;
+    winF.state = 'skill1';
+    winF.stateFrame = 12;
+
+    const dir: 1 | -1 = winF.x <= loseF.x ? 1 : -1;
+    const megaDmg = this.mode === 'RAID' && winner === 1 ? 260 : 320;
+    loseF.invulnFrames = 0;
+    loseF.hp = Math.max(0, loseF.hp - megaDmg);
+    loseF.flashFrames = 18;
+    loseF.state = loseF.hp <= 0 ? 'ko' : 'knockdown';
+    loseF.stateFrame = 0;
+    loseF.vx = dir * 13.5;
+    loseF.vy = -5.4;
+    loseF.stunFrames = 48;
+    winF.damageDealtMatch += megaDmg;
+
+    this.screenFlashAlpha = 0.85;
+    this.screenFlashColor = winner === 0 ? bc.p1Bright : bc.p2Bright;
+    this.triggerShake(12, 28);
+    this.spawnImpactRing(loseF.x, loseF.y - 34, winner === 0 ? bc.p1Color : bc.p2Color, 108);
+    this.spawnSparks(loseF.x, loseF.y - 34, '#ffffff', winner === 0 ? bc.p1Bright : bc.p2Bright, 34);
+    this.spawnDamagePopup(loseF.x, loseF.y - 62, `MEGA BEAM -${megaDmg}!`, '#fef08a', true);
+    this.setCallout(
+      `${winF.config.name} WINS CLASH!`,
+      winner === 0 ? bc.p1BeamName : bc.p2BeamName,
+      'gold',
+      62
+    );
+    sound.domainShatter();
+    this.pushHud(true);
+  }
+
+  private updateBeamClash() {
+    const bc = this.beamClash;
+    if (!bc) return;
+    if (bc.phase === 'RESOLVE') {
+      bc.resolveTimer--;
+      const winner = bc.winner ?? 0;
+      const loseF = this.fighters[winner === 0 ? 1 : 0];
+      this.applyPhysicsOnly(loseF);
+      this.updateRibbon(this.fighters[0]);
+      this.updateRibbon(this.fighters[1]);
+      if (bc.resolveTimer % 3 === 0) {
+        this.spawnSparks(
+          loseF.x,
+          loseF.y - 30,
+          winner === 0 ? bc.p1Bright : bc.p2Bright,
+          '#ffffff',
+          5
+        );
+      }
+      if (bc.resolveTimer <= 0) {
+        this.beamClash = null;
+        this.pushHud(true);
+      }
+      return;
+    }
+
+    // Lock both fighters in firing pose facing each other!
+    const f0 = this.fighters[0];
+    const f1 = this.fighters[1];
+    f0.facing = f1.x >= f0.x ? 1 : -1;
+    f1.facing = f0.x >= f1.x ? 1 : -1;
+    f0.vx = 0;
+    f1.vx = 0;
+    f0.state = 'skill1';
+    f1.state = 'skill1';
+    f0.stateFrame = 10;
+    f1.stateFrame = 10;
+
+    const loX = Math.min(f0.x, f1.x) + 32;
+    const hiX = Math.max(f0.x, f1.x) - 32;
+    bc.collisionX = loX < hiX ? loX + ((hiX - loX) * bc.meter) / 100 : (f0.x + f1.x) * 0.5;
+    bc.collisionY = Math.min(f0.y, f1.y) - 32;
+
+    if (this.globalFrame % 2 === 0) {
+      this.spawnSparks(
+        bc.collisionX + (Math.random() - 0.5) * 14,
+        bc.collisionY + (Math.random() - 0.5) * 14,
+        Math.random() < 0.5 ? bc.p1Bright : bc.p2Bright,
+        '#ffffff',
+        4
+      );
+      this.triggerShake(2.6, 3);
+    }
+
+    // Auto-mash CPU / raid boss scaled to raid phase or difficulty!
+    if (this.mode === '1P' || this.mode === 'RAID' || (this.mode === 'TRAINING' && this.trainingConfig.dummyBehavior === 'ai')) {
+      bc.aiTapTimer--;
+      if (bc.aiTapTimer <= 0) {
+        const diff = this.ai.getDifficulty();
+        bc.aiTapTimer =
+          this.mode === 'RAID'
+            ? this.raidPhase >= 3
+              ? 8
+              : this.raidPhase === 2
+                ? 10
+                : 13
+            : diff === 'hard'
+              ? 10
+              : diff === 'normal'
+                ? 13
+                : 18;
+        bc.p2Taps++;
+        bc.meter = clamp(bc.meter - 4.4, 0, 100);
+        if (bc.meter <= 25) {
+          this.finishBeamClash(1);
+          return;
+        }
+      }
+    }
+
+    bc.timer--;
+    if (bc.timer <= 0) {
+      const winner: 0 | 1 = bc.meter > 50 ? 0 : bc.meter < 50 ? 1 : bc.p1Taps >= bc.p2Taps ? 0 : 1;
+      this.finishBeamClash(winner);
+    }
   }
 
   public setKeyInput(slot: 0 | 1, input: InputState) {
@@ -1172,13 +1489,14 @@ export class FightingGameEngine {
 
   private getActivePerk(f: FighterRuntime) {
     if (this.isBuffsNullified(f)) return undefined;
-    if (f.formLevel === 2) return f.config.form2.perk;
+    if (f.formLevel >= 2) return f.config.form2.perk;
     if (f.formLevel === 1) return f.config.form1.perk;
     return undefined;
   }
 
   private getCooldownMult(f: FighterRuntime): number {
-    if (f.formLevel === 2) return f.config.form2.cooldownMult ?? 0.65;
+    if (f.formLevel === 3 && f.isKlmActive) return 0.52;
+    if (f.formLevel >= 2) return f.config.form2.cooldownMult ?? 0.65;
     if (f.formLevel === 1) return f.config.form1.cooldownMult ?? 0.8;
     return 1;
   }
@@ -1192,29 +1510,31 @@ export class FightingGameEngine {
   private getSpeedMult(f: FighterRuntime): number {
     const formMult = this.isBuffsNullified(f)
       ? 1
-      : f.formLevel === 2
-        ? f.config.form2.speedMult
-        : f.formLevel === 1
-          ? f.config.form1.speedMult
-          : 1;
+      : f.formLevel === 3 && f.isKlmActive
+        ? Math.max(f.config.form2.speedMult, 1.35)
+        : f.formLevel >= 2
+          ? f.config.form2.speedMult
+          : f.formLevel === 1
+            ? f.config.form1.speedMult
+            : 1;
     const domMult = this.activeDomain && this.activeDomain.owner === f.slot ? 1.15 : 1;
     const slowMult = f.domainSlowFrames > 0 ? 0.52 : 1;
-    const klmMult = f.isKlmActive ? 1.3 : 1;
-    return formMult * domMult * slowMult * klmMult;
+    return formMult * domMult * slowMult;
   }
 
   private getDamageMult(f: FighterRuntime): number {
     const formMult = this.isBuffsNullified(f)
       ? 1
-      : f.formLevel === 2
-        ? f.config.form2.damageMult
-        : f.formLevel === 1
-          ? f.config.form1.damageMult
-          : 1;
+      : f.formLevel === 3 && f.isKlmActive
+        ? Math.max(f.config.form2.damageMult, 1.48)
+        : f.formLevel >= 2
+          ? f.config.form2.damageMult
+          : f.formLevel === 1
+            ? f.config.form1.damageMult
+            : 1;
     const domMult = this.activeDomain && this.activeDomain.owner === f.slot ? 1.22 : 1;
     const lvlMult = getLevelDmgMult(f.level);
-    const klmMult = f.isKlmActive ? 1.35 : 1;
-    return formMult * domMult * lvlMult * klmMult;
+    return formMult * domMult * lvlMult;
   }
 
   private loop = (timestamp: number) => {
@@ -1641,6 +1961,24 @@ export class FightingGameEngine {
           this.triggerShake(2.8, 5);
           sound.hit('light');
         }
+      } else if (dom.kind === 'womb_profusion') {
+        // KENJAKU'S WOMB PROFUSION: Repeated crushing gravity strikes across the entire arena!
+        target.domainSlowFrames = Math.max(target.domainSlowFrames, 18);
+        if (dom.tickFrame % 42 === 0 && target.state !== 'ko') {
+          const dmg = applyDomainDamage(34, false);
+          target.hp = Math.max(0, target.hp - dmg);
+          owner.damageDealtMatch += dmg;
+          target.y = GROUND_Y;
+          target.vy = 0;
+          target.groundStunFrames = Math.max(target.groundStunFrames, 20);
+          target.flashFrames = 6;
+          this.setStatus(target, 'GRAVITY CRUSH!', '#fca5a5', 32);
+          this.spawnDamagePopup(target.x, target.y - 46, `-${dmg}!`, '#f87171', true);
+          this.spawnImpactRing(target.x, GROUND_Y - 6, '#991b1b', 56);
+          this.spawnImpactRing(target.x, target.y - 24, '#e9d5ff', 36);
+          this.triggerShake(6.5, 11);
+          sound.hit('heavy');
+        }
       } else if (dom.kind === 'void') {
         // UNLIMITED VOID: TRUE information overload!
         // Disables ALL enemy attacks, skills, dash, block, summon, transform, buffs, perks & freezes cooldowns/summons!
@@ -1790,6 +2128,23 @@ export class FightingGameEngine {
           this.triggerShake(2.8, 5);
           sound.hit('light');
         }
+      } else if (dom.kind === 'self_embodiment') {
+        // MAHITO'S SELF-EMBODIMENT OF PERFECTION: Guaranteed-hit soul transfiguration, slow & stun!
+        target.domainSlowFrames = Math.max(target.domainSlowFrames, 24);
+        if (dom.tickFrame % 38 === 0 && target.state !== 'ko') {
+          const dmg = applyDomainDamage(26, false);
+          target.hp = Math.max(0, target.hp - dmg);
+          owner.damageDealtMatch += dmg;
+          target.awaken = Math.max(0, target.awaken - 3);
+          target.groundStunFrames = Math.max(target.groundStunFrames, 16);
+          target.flashFrames = 5;
+          this.setStatus(target, 'SOUL TOUCH!', '#f5d0fe', 30);
+          this.spawnDamagePopup(target.x, target.y - 46, `-${dmg}!`, '#e879f9', true);
+          this.spawnImpactRing(target.x, target.y - 28, '#c084fc', 44);
+          this.spawnSparks(target.x, target.y - 28, '#fdf4ff', '#7e22ce', 12);
+          this.triggerShake(4.8, 8);
+          sound.hit('heavy');
+        }
       }
 
       if (dom.timer <= 0) {
@@ -1825,6 +2180,22 @@ export class FightingGameEngine {
           : this.p2Input;
     this.lastP2Input = p2In;
 
+    if (this.dimensionTimer > 0) {
+      this.dimensionTimer--;
+      if (this.dimensionTimer <= 0) this.dimensionMode = 'none';
+    }
+
+    if (this.beamClash) {
+      this.updateBeamClash();
+      if (this.fighters[0].hp <= 0 || this.fighters[1].hp <= 0) {
+        if (!this.beamClash || this.beamClash.resolveTimer <= 1) {
+          this.beamClash = null;
+          this.handleKO();
+        }
+      }
+      return;
+    }
+
     if (this.activeSequence) {
       this.updateActiveSequence();
       const seq = this.activeSequence;
@@ -1838,14 +2209,13 @@ export class FightingGameEngine {
       this.updateClones();
       this.updateProjectiles();
     } else {
-      const knightsActive =
-        this.mode === 'RAID' && this.raidId === 'arising_igris' && this.raidPhase === 1;
+      const knightsActive = this.isMinionsOnlyPhase();
       this.updateFighter(this.fighters[0], this.fighters[1], p1In);
       if (!knightsActive) {
         this.updateFighter(this.fighters[1], raidTarget, p2In);
       }
       this.updateRaidAllies();
-      if (knightsActive) this.updateRaidMinions();
+      if (this.mode === 'RAID' && this.raidMinions.length > 0) this.updateRaidMinions();
       this.updateSummons();
       this.updateClones();
       if (!knightsActive) this.resolvePushboxes();
@@ -1920,11 +2290,20 @@ export class FightingGameEngine {
     this.camX += (targetCamX - this.camX) * 0.14;
 
     if (this.mode === 'RAID') {
-      const knightsPhase = this.raidId === 'arising_igris' && this.raidPhase === 1;
-      if (knightsPhase && this.raidMinions.length > 0 && this.raidMinions.every((m) => m.hp <= 0)) {
+      const minionsOnly = this.isMinionsOnlyPhase();
+      if (minionsOnly && this.raidMinions.length > 0 && this.raidMinions.every((m) => m.hp <= 0)) {
         this.triggerRaidPhase2();
-      } else if (!knightsPhase && this.fighters[1].hp <= 0) {
-        if (this.raidPhase === 1) {
+      } else if (!minionsOnly && this.fighters[1].hp <= 0) {
+        if (this.raidId === 'shibuya_incident' || this.raidId === 'rabbit_goddess') {
+          if (this.raidPhase === 2) {
+            this.triggerRaidPhase3();
+          } else if (this.raidPhase === 1 && this.raidId === 'rabbit_goddess') {
+            this.triggerRaidPhase2();
+          } else {
+            this.activeSequence = null;
+            this.handleKO();
+          }
+        } else if (this.raidPhase === 1) {
           this.triggerRaidPhase2();
         } else {
           this.activeSequence = null;
@@ -2209,7 +2588,7 @@ export class FightingGameEngine {
       }
 
       if (f.state === 'skill1' && f.stateFrame === m.startup) {
-        if (f.isKlmActive && f.config.id === 'naruto') {
+        if ((f.isKlmActive && f.config.id === 'naruto') || f.config.id === 'kenjaku' || f.visualVariant === 'mahito_boss') {
           this.fireSkill1(f, opp);
         } else if (this.usesAwakenedKit(f)) {
           this.executeAwakenedMove(f, opp, getAwakenedKit(f.config.id, f.formLevel).skill1);
@@ -2218,7 +2597,7 @@ export class FightingGameEngine {
         }
       }
       if (f.state === 'skill2' && f.stateFrame === m.startup) {
-        if (f.isKlmActive && f.config.id === 'naruto') {
+        if ((f.isKlmActive && f.config.id === 'naruto') || f.config.id === 'kenjaku' || f.visualVariant === 'mahito_boss') {
           this.fireSkill2(f, opp);
         } else if (this.usesAwakenedKit(f)) {
           this.executeAwakenedMove(f, opp, getAwakenedKit(f.config.id, f.formLevel).skill2);
@@ -2399,6 +2778,7 @@ export class FightingGameEngine {
   }
 
   private usesAwakenedKit(f: FighterRuntime): boolean {
+    if (f.visualVariant === 'mahito_boss') return false;
     return f.formLevel >= 1 || Boolean(f.isPlayingMahoraga);
   }
 
@@ -2408,7 +2788,10 @@ export class FightingGameEngine {
     f.attackHasHit = false;
     f.chainBuffered = null;
     const cdMult = this.getCooldownMult(f);
-    if (f.isKlmActive && f.config.id === 'naruto') {
+    if (f.visualVariant === 'mahito_boss') {
+      if (skill === 'skill1') f.cdSkill1 = Math.round(125 * cdMult);
+      else f.cdSkill2 = Math.round(155 * cdMult);
+    } else if (f.isKlmActive && f.config.id === 'naruto') {
       if (skill === 'skill1') f.cdSkill1 = Math.round(135 * cdMult);
       else f.cdSkill2 = Math.round(190 * cdMult);
     } else if (this.usesAwakenedKit(f)) {
@@ -2451,11 +2834,13 @@ export class FightingGameEngine {
 
   private tryTransform(f: FighterRuntime): boolean {
     const bypassLevelGate = this.mode === 'TRAINING' || (this.mode === 'RAID' && f.slot === 1);
+    const req1 = getForm1UnlockLevel(f.config.id);
+    const req2 = getForm2UnlockLevel(f.config.id);
 
     if (f.formLevel === 0 && f.awaken >= 50) {
-      if (!bypassLevelGate && f.level < FORM1_UNLOCK_LEVEL) {
-        this.setStatus(f, `LVL ${FORM1_UNLOCK_LEVEL} FOR ${f.config.form1.shortLabel.toUpperCase()}`, '#fbbf24', 55);
-        this.setCallout('FORM LOCKED', `UPGRADE TO LVL ${FORM1_UNLOCK_LEVEL}`, 'gold', 38);
+      if (!bypassLevelGate && f.level < req1) {
+        this.setStatus(f, `LVL ${req1} FOR ${f.config.form1.shortLabel.toUpperCase()}`, '#fbbf24', 55);
+        this.setCallout('FORM LOCKED', `UPGRADE TO LVL ${req1}`, 'gold', 38);
         return false;
       }
       f.awaken = Math.max(0, f.awaken - 50);
@@ -2482,9 +2867,9 @@ export class FightingGameEngine {
       });
       return true;
     } else if (f.formLevel === 1 && f.awaken >= 100) {
-      if (!bypassLevelGate && f.level < FORM2_UNLOCK_LEVEL) {
-        this.setStatus(f, `LVL ${FORM2_UNLOCK_LEVEL} FOR ${f.config.form2.shortLabel.toUpperCase()}`, '#fb7185', 55);
-        this.setCallout('FINAL FORM LOCKED', `UPGRADE TO LVL ${FORM2_UNLOCK_LEVEL}`, 'crimson', 38);
+      if (!bypassLevelGate && f.level < req2) {
+        this.setStatus(f, `LVL ${req2} FOR ${f.config.form2.shortLabel.toUpperCase()}`, '#fb7185', 55);
+        this.setCallout('FINAL FORM LOCKED', `UPGRADE TO LVL ${req2}`, 'crimson', 38);
         return false;
       }
       f.awaken = 0;
@@ -2508,6 +2893,36 @@ export class FightingGameEngine {
         this.spawnImpactRing(f.x, f.y - 28, form.auraBright, 68);
         this.spawnSparks(f.x, f.y - 28, form.auraColor, form.auraBright, 28);
         this.triggerShake(8, 22);
+        this.pushHud(true);
+      });
+      return true;
+    } else if (f.formLevel === 2 && f.awaken >= 100 && this.hasKlmFormAvailable(f)) {
+      // 3rd Transformation: Kurama Link Mode (Extra Final Form)!
+      f.awaken = 0;
+      f.formLevel = 3;
+      f.isKlmActive = true;
+      const bonus = 220;
+      const heal = 320;
+      f.maxHpCurrent += bonus;
+      f.hp = Math.min(f.maxHpCurrent, f.hp + heal);
+      f.displayHp = Math.max(f.displayHp, f.hp);
+      f.cdSkill1 = 0;
+      f.cdSkill2 = 0;
+      f.cdSummon = 0;
+      f.cdDomain = 0;
+      f.state = 'transform';
+      f.stateFrame = 0;
+      f.invulnFrames = 56;
+      f.adaptBuffFrames = Math.max(f.adaptBuffFrames, 120);
+      this.screenFlashAlpha = 0.78;
+      this.screenFlashColor = '#fef08a';
+      sound.superFreeze();
+      this.setStatus(f, `KURAMA LINK MODE · +${heal} HP`, '#fde047', 85);
+      this.triggerCutIn(f, 'KURAMA LINK MODE', '3RD FINAL FORM · NINE-TAILS UNLEASHED', '#facc15', () => {
+        this.spawnImpactRing(f.x, f.y - 32, '#fde047', 88);
+        this.spawnImpactRing(f.x, f.y - 32, '#f97316', 64);
+        this.spawnSparks(f.x, f.y - 32, '#fef9c3', '#f59e0b', 36);
+        this.triggerShake(10, 26);
         this.pushHud(true);
       });
       return true;
@@ -2631,6 +3046,8 @@ export class FightingGameEngine {
         jinwoo: 'ARISE SLAM!',
         rengoku: 'HEART ABLAZE!',
         escanor: 'NOON JUDGMENT!',
+        kenjaku: 'WOMB CRUSH!',
+        kaguya: 'DIMENSIONAL CRUSH!',
       };
       this.activeSequence = {
         id: this.nextId++,
@@ -4444,36 +4861,277 @@ export class FightingGameEngine {
   }
 
   private castSummon(f: FighterRuntime, opp: FighterRuntime) {
-    // Kurama Link Mode Ability 3: Planetary Rasengan!
-    if (f.isKlmActive && f.config.id === 'naruto') {
-      f.cdSummon = Math.round(250 * this.getCooldownMult(f));
+    // Mahito Phase 2 Raid Boss [3]: Idle Transfiguration — spawn transfigured human minions!
+    if (f.visualVariant === 'mahito_boss') {
+      f.cdSummon = 280;
       f.state = 'summonCast';
       f.stateFrame = 0;
-      f.invulnFrames = 14;
-      const dmg = Math.round(118 * this.getDamageMult(f));
-      this.setCallout('PLANETARY RASENGAN', 'KURAMA LINK MODE', 'gold', 38);
+      const aliveMinions = this.raidMinions.filter((m) => m.hp > 0).length;
+      const spawnCount = Math.min(2, Math.max(0, 4 - aliveMinions));
+      for (let si = 0; si < spawnCount; si++) {
+        this.raidMinions.push({
+          id: this.nextId++,
+          kind: 'mahito_minion',
+          name: 'TRANSFIGURED',
+          x: clamp(f.x + (si === 0 ? -38 : 38), STAGE_LEFT + 20, STAGE_RIGHT - 20),
+          y: GROUND_Y,
+          vx: 0,
+          facing: opp.x >= f.x ? 1 : -1,
+          hp: 260,
+          maxHp: 260,
+          state: 'idle',
+          stateFrame: 0,
+          flashFrames: 0,
+          attackCd: 34 + si * 18,
+        });
+      }
+      this.setCallout('IDLE TRANSFIGURATION', spawnCount > 0 ? 'TRANSFIGURED MINIONS' : 'SOUL SURGE', 'crimson', 34);
+      this.spawnImpactRing(f.x, f.y - 30, '#e879f9', 58);
+      this.spawnSparks(f.x, f.y - 30, '#fdf4ff', '#7e22ce', 16);
       sound.special();
-      this.spawnImpactRing(f.x + f.facing * 26, f.y - 32, '#facc15', 48);
+      return;
+    }
+
+    // Kaguya Otsutsuki [3]: Base Hair Needle Barrage | Form 1 Lava World: Magma Eruption | Final Infinite Tsukuyomi: Divine Light!
+    if (f.config.id === 'kaguya') {
+      const dmgMult = this.getDamageMult(f);
+      const cdMult = this.getCooldownMult(f);
+      if (f.formLevel >= 2) {
+        f.cdSummon = Math.round(440 * cdMult);
+        f.state = 'domainCast';
+        f.stateFrame = 0;
+        f.invulnFrames = 36;
+        this.dimensionMode = 'tsukuyomi';
+        this.dimensionTimer = 240;
+        this.triggerCutIn(f, 'INFINITE TSUKUYOMI', 'DIVINE LIGHT · STRIPS BUFFS & STUNS', '#ef4444', () => {
+          this.screenFlashAlpha = 0.85;
+          this.screenFlashColor = '#fee2e2';
+          this.triggerShake(11, 26);
+          sound.koGong();
+          opp.groundStunFrames = Math.max(opp.groundStunFrames, 180);
+          opp.adaptBuffFrames = 0;
+          opp.counterFrames = 0;
+          opp.formLevel = 0;
+          opp.isKlmActive = false;
+          if (opp.baseConfig) opp.config = opp.baseConfig;
+          opp.hp = Math.max(1, opp.hp - Math.round(135 * dmgMult));
+          opp.flashFrames = 14;
+          this.spawnDamagePopup(opp.x, opp.y - 54, `-${Math.round(135 * dmgMult)}`, '#fca5a5', true);
+          this.setStatus(opp, 'TSUKUYOMI!', '#ef4444', 90);
+          this.spawnImpactRing(opp.x, opp.y - 30, '#ef4444', 110);
+        });
+        return;
+      }
+      if (f.formLevel === 1) {
+        f.cdSummon = Math.round(250 * cdMult);
+        f.state = 'summonCast';
+        f.stateFrame = 0;
+        this.dimensionMode = 'lava';
+        this.dimensionTimer = 240;
+        this.setCallout('LAVA WORLD', 'AMENOMINAKA · MAGMA ERUPTION', 'crimson', 34);
+        this.triggerShake(8, 18);
+        sound.hit('heavy');
+        const tx = clamp(opp.x, STAGE_LEFT + 28, STAGE_RIGHT - 28);
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: f.slot,
+          fighterId: 'kaguya',
+          kind: 'lavaWorldEruption',
+          x: tx,
+          y: GROUND_Y - 36,
+          originX: tx,
+          originY: GROUND_Y,
+          vx: 0,
+          vy: 0,
+          w: 112,
+          h: 88,
+          damage: Math.round(118 * dmgMult),
+          chipDamage: 24,
+          knockbackX: f.facing * 4.2,
+          knockbackY: -6.8,
+          hitstun: 36,
+          life: 32,
+          maxLife: 32,
+          color: '#dc2626',
+          brightColor: '#fde047',
+          hasHit: false,
+          frame: 0,
+        });
+        return;
+      }
+      // Base Form: Hair Needle Barrage cone downward!
+      f.cdSummon = Math.round(190 * cdMult);
+      f.state = 'summonCast';
+      f.stateFrame = 0;
+      this.setCallout('HAIR NEEDLE BARRAGE', 'PROGENITOR OF CHAKRA', 'gold', 28);
+      sound.special();
+      for (let ni = 0; ni < 7; ni++) {
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: f.slot,
+          fighterId: 'kaguya',
+          kind: 'hairNeedle',
+          x: f.x + f.facing * (20 + ni * 10),
+          y: f.y - 52 + (ni % 2) * 8,
+          originX: f.x,
+          originY: f.y - 46,
+          vx: f.facing * (8.2 + (ni % 3) * 1.4),
+          vy: 2.2 + (ni % 3) * 0.7,
+          w: 22,
+          h: 12,
+          damage: Math.round(24 * dmgMult),
+          chipDamage: 5,
+          knockbackX: f.facing * 3.0,
+          knockbackY: -1.0,
+          hitstun: 14,
+          delayFrames: ni * 3,
+          life: 36,
+          maxLife: 36,
+          color: '#e2e8f0',
+          brightColor: '#ffffff',
+          hasHit: false,
+          frame: 0,
+        });
+      }
+      return;
+    }
+
+    // Kenjaku [3]: Base Centipede Trap | Form 1 Cursed Spirit Barrage | Final Form Domain: Womb Profusion!
+    if (f.config.id === 'kenjaku') {
+      const dmgMult = this.getDamageMult(f);
+      const cdMult = this.getCooldownMult(f);
+      if (f.formLevel >= 2) {
+        f.cdSummon = Math.round(460 * cdMult);
+        f.state = 'domainCast';
+        f.stateFrame = 0;
+        f.invulnFrames = 32;
+        this.triggerCutIn(f, 'WOMB PROFUSION', 'DOMAIN EXPANSION · KENJAKU', '#991b1b', () => {
+          this.activeDomain = {
+            owner: f.slot,
+            kind: 'womb_profusion',
+            name: 'Womb Profusion',
+            effectLabel: 'GRAVITY CRUSH · CURSED PILLAR',
+            skyTop: '#16060b',
+            skyBottom: '#4c0519',
+            accent: '#dc2626',
+            bright: '#fecaca',
+            timer: 270,
+            maxTimer: 270,
+            tickFrame: 0,
+            slashes: [],
+          };
+          this.spawnImpactRing(f.x, f.y - 36, '#991b1b', 95);
+          this.spawnSparks(f.x, f.y - 36, '#fca5a5', '#09090b', 28);
+          this.triggerShake(10, 26);
+          sound.koGong();
+        });
+        return;
+      }
+      if (f.formLevel === 1) {
+        f.cdSummon = Math.round(205 * cdMult);
+        f.state = 'summonCast';
+        f.stateFrame = 0;
+        this.setCallout('CURSED SPIRIT BARRAGE', 'ANTI-GRAVITY SYSTEM', 'gold', 30);
+        sound.special();
+        for (let bi = 0; bi < 6; bi++) {
+          this.projectiles.push({
+            id: this.nextId++,
+            owner: f.slot,
+            fighterId: 'kenjaku',
+            kind: 'cursedBarrage',
+            x: f.x + f.facing * (24 + bi * 6),
+            y: f.y - 24 - (bi % 3) * 14,
+            originX: f.x,
+            originY: f.y - 32,
+            vx: f.facing * (10.5 + (bi % 2) * 1.4),
+            vy: ((bi % 3) - 1) * 0.55,
+            w: 28,
+            h: 24,
+            damage: Math.round(26 * dmgMult),
+            chipDamage: 6,
+            knockbackX: f.facing * 4.2,
+            knockbackY: -1.4,
+            hitstun: 16,
+            life: 48,
+            maxLife: 48,
+            delayFrames: bi * 5,
+            color: '#581c87',
+            brightColor: '#c084fc',
+            hasHit: false,
+            frame: 0,
+          });
+        }
+        return;
+      }
+      // Base Form: Centipede Trap erupting underneath opponent!
+      f.cdSummon = Math.round(240 * cdMult);
+      f.state = 'summonCast';
+      f.stateFrame = 0;
+      const targetX = clamp(opp.x, STAGE_LEFT + 28, STAGE_RIGHT - 28);
+      this.setCallout('CENTIPEDE TRAP', 'PSEUDO-GETO', 'gold', 30);
+      this.spawnImpactRing(targetX, GROUND_Y - 12, '#a855f7', 52);
+      sound.hit('heavy');
+      this.projectiles.push({
+        id: this.nextId++,
+        owner: f.slot,
+        fighterId: 'kenjaku',
+        kind: 'centipedeTrap',
+        x: targetX,
+        y: GROUND_Y - 26,
+        originX: targetX,
+        originY: GROUND_Y,
+        vx: 0,
+        vy: 0,
+        w: 68,
+        h: 58,
+        damage: Math.round(82 * dmgMult),
+        chipDamage: 16,
+        knockbackX: f.facing * 3.0,
+        knockbackY: -4.2,
+        hitstun: 46,
+        life: 36,
+        maxLife: 36,
+        color: '#3b0764',
+        brightColor: '#d8b4fe',
+        hasHit: false,
+        frame: 0,
+      });
+      return;
+    }
+
+    // Kurama Link Mode Ability 3: Planetary Rasengan (Upgraded Multi-Hit Vortex)!
+    if (f.isKlmActive && f.config.id === 'naruto') {
+      f.cdSummon = Math.round(230 * this.getCooldownMult(f));
+      f.state = 'summonCast';
+      f.stateFrame = 0;
+      f.invulnFrames = 18;
+      const dmg = Math.round(156 * this.getDamageMult(f));
+      this.setCallout('PLANETARY RASENGAN', 'KURAMA 3RD FORM', 'gold', 42);
+      sound.superFreeze();
+      this.spawnImpactRing(f.x + f.facing * 32, f.y - 34, '#38bdf8', 58);
+      this.spawnImpactRing(f.x + f.facing * 32, f.y - 34, '#facc15', 42);
+      this.spawnSparks(f.x + f.facing * 32, f.y - 34, '#fef9c3', '#38bdf8', 18);
+      this.triggerShake(5, 12);
       this.projectiles.push({
         id: this.nextId++,
         owner: f.slot,
         fighterId: 'naruto',
         kind: 'planetaryRasengan',
-        x: f.x + f.facing * 32,
-        y: f.y - 32,
+        x: f.x + f.facing * 34,
+        y: f.y - 34,
         originX: f.x,
-        originY: f.y - 32,
-        vx: f.facing * 6.8,
+        originY: f.y - 34,
+        vx: f.facing * 8.2,
         vy: 0,
-        w: 62,
-        h: 58,
+        w: 84,
+        h: 76,
         damage: dmg,
-        chipDamage: 24,
-        knockbackX: f.facing * 8.2,
-        knockbackY: -4.2,
-        hitstun: 28,
-        life: 52,
-        maxLife: 52,
+        chipDamage: 32,
+        knockbackX: f.facing * 9.8,
+        knockbackY: -5.4,
+        hitstun: 34,
+        life: 62,
+        maxLife: 62,
         color: '#38bdf8',
         brightColor: '#fef08a',
         hasHit: false,
@@ -5232,6 +5890,22 @@ export class FightingGameEngine {
     effectLabel?: string;
     ultSpec?: AwakenedUltimateSpec;
   } {
+    if (f.visualVariant === 'mahito_boss') {
+      return {
+        kind: 'self_embodiment',
+        name: 'Self-Embodiment of Perfection',
+        shortLabel: 'Self-Embod.',
+        roleLabel: 'DOMAIN',
+        isDomain: true,
+        cooldownFrames: 520,
+        durationFrames: 250,
+        skyTop: '#090418',
+        skyBottom: '#3b0764',
+        accent: '#c084fc',
+        bright: '#f5d0fe',
+        effectLabel: 'IDLE TRANSFIGURATION · SOUL LOCK',
+      };
+    }
     const base = f.config.domain;
     const evolved = getAwakenedUltimate(f.config.id, f.formLevel);
     if (!evolved) return base;
@@ -5260,6 +5934,7 @@ export class FightingGameEngine {
     if (kind === 'monarch_domain') return 'SLOW · SHADOW DRAIN';
     if (kind === 'mutual_love') return 'SLASH + RCE HEAL';
     if (kind === 'benevolent_shrine') return 'METER STEAL · NO HEAL';
+    if (kind === 'self_embodiment') return 'IDLE TRANSFIGURATION · SOUL LOCK';
     if (kind === 'tsukuyomi') return 'GENJUTSU · BUFFS OFF';
     return 'SURE-HIT';
   }
@@ -6655,42 +7330,311 @@ export class FightingGameEngine {
   }
 
   private castDomain(f: FighterRuntime, opp: FighterRuntime) {
-    // Kurama Link Mode Ability 4: Kurama Avatar Roar!
-    if (f.isKlmActive && f.config.id === 'naruto') {
-      this.activeSequence = null;
-      f.cdDomain = Math.round(420 * this.getCooldownMult(f));
+    // Mahito Phase 2 Raid Boss [4]: Domain Expansion — Self-Embodiment of Perfection!
+    if (f.visualVariant === 'mahito_boss') {
+      f.cdDomain = 520;
       f.state = 'domainCast';
       f.stateFrame = 0;
-      f.invulnFrames = 32;
-      const dmg = Math.round(168 * this.getDamageMult(f));
-      this.triggerCutIn(f, 'KURAMA AVATAR ROAR', 'KURAMA LINK MODE · LV 15', '#facc15', () => {
+      f.invulnFrames = 44;
+      this.triggerCutIn(f, 'SELF-EMBODIMENT OF PERFECTION', 'DOMAIN EXPANSION · MAHITO', '#c084fc', () => {
+        this.activeDomain = {
+          owner: f.slot,
+          kind: 'self_embodiment',
+          name: 'Self-Embodiment of Perfection',
+          effectLabel: 'IDLE TRANSFIGURATION · SOUL LOCK',
+          skyTop: '#090418',
+          skyBottom: '#3b0764',
+          accent: '#c084fc',
+          bright: '#f5d0fe',
+          timer: 250,
+          maxTimer: 250,
+          tickFrame: 0,
+          slashes: [],
+        };
+        opp.domainSlowFrames = Math.max(opp.domainSlowFrames, 90);
+        this.setStatus(opp, 'SOUL LOCKED!', '#f5d0fe', 62);
+        this.spawnImpactRing(f.x, f.y - 34, '#c084fc', 96);
+        this.spawnImpactRing(opp.x, opp.y - 30, '#e879f9', 64);
+        this.spawnSparks(f.x, f.y - 34, '#fdf4ff', '#581c87', 26);
         this.screenFlashAlpha = 0.72;
+        this.screenFlashColor = '#e9d5ff';
+        this.triggerShake(9, 24);
+        sound.koGong();
+      });
+      return;
+    }
+
+    // Kaguya Otsutsuki [4]: Base Yomotsu Portal | Form 1 Gravity Dimension Crush | Final Expansive Truth-Seeking Orb!
+    if (f.config.id === 'kaguya') {
+      const dmgMult = this.getDamageMult(f);
+      const cdMult = this.getCooldownMult(f);
+      if (f.formLevel >= 2) {
+        f.cdDomain = Math.round(450 * cdMult);
+        f.state = 'domainCast';
+        f.stateFrame = 0;
+        f.invulnFrames = 38;
+        this.triggerCutIn(f, 'EXPANSIVE TRUTH-SEEKING ORB', 'DIMENSIONAL ANNIHILATION', '#991b1b', () => {
+          this.screenFlashAlpha = 0.78;
+          this.screenFlashColor = '#fca5a5';
+          this.triggerShake(13, 30);
+          sound.koGong();
+          this.projectiles.push({
+            id: this.nextId++,
+            owner: f.slot,
+            fighterId: 'kaguya',
+            kind: 'expansiveTso',
+            x: f.x + f.facing * 52,
+            y: Math.max(82, f.y - 54),
+            originX: f.x,
+            originY: f.y - 54,
+            vx: f.facing * 3.8,
+            vy: 0,
+            w: 112,
+            h: 112,
+            damage: Math.round(255 * dmgMult),
+            chipDamage: 56,
+            knockbackX: f.facing * 12.8,
+            knockbackY: -6.2,
+            hitstun: 46,
+            guardBreak: true,
+            life: 62,
+            maxLife: 62,
+            color: '#09090b',
+            brightColor: '#ef4444',
+            hasHit: false,
+            frame: 0,
+          });
+        });
+        return;
+      }
+      if (f.formLevel === 1) {
+        f.cdDomain = Math.round(330 * cdMult);
+        f.state = 'domainCast';
+        f.stateFrame = 0;
+        this.setCallout('GRAVITY DIMENSION CRUSH', 'STAGE-WIDE PIN', 'crimson', 38);
+        this.triggerShake(10, 22);
+        sound.hit('heavy');
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: f.slot,
+          fighterId: 'kaguya',
+          kind: 'kaguyaGravityCrush',
+          x: LOGICAL_WIDTH / 2,
+          y: GROUND_Y - 26,
+          originX: LOGICAL_WIDTH / 2,
+          originY: GROUND_Y,
+          vx: 0,
+          vy: 0,
+          w: 440,
+          h: 92,
+          damage: Math.round(138 * dmgMult),
+          chipDamage: 30,
+          knockbackX: 0,
+          knockbackY: 9.0,
+          hitstun: 48,
+          life: 44,
+          maxLife: 44,
+          color: '#7f1d1d',
+          brightColor: '#f43f5e',
+          hasHit: false,
+          multiHit: true,
+          frame: 0,
+        });
+        return;
+      }
+      // Base Form: Yomotsu Hirasaka Portal — teleport behind opponent + heavy palm strike!
+      f.cdDomain = Math.round(230 * cdMult);
+      f.state = 'heavy';
+      f.stateFrame = 0;
+      f.invulnFrames = 14;
+      const behindX = clamp(opp.x - opp.facing * 42, STAGE_LEFT + 22, STAGE_RIGHT - 22);
+      this.spawnImpactRing(f.x, f.y - 32, '#09090b', 42);
+      f.x = behindX;
+      f.y = GROUND_Y;
+      f.facing = opp.x >= f.x ? 1 : -1;
+      this.spawnImpactRing(f.x, f.y - 32, '#c084fc', 48);
+      this.setCallout('YOMOTSU HIRASAKA', 'PORTAL AMBUSH', 'gold', 28);
+      sound.special();
+      this.projectiles.push({
+        id: this.nextId++,
+        owner: f.slot,
+        fighterId: 'kaguya',
+        kind: 'byakuganPulse',
+        x: f.x + f.facing * 30,
+        y: f.y - 32,
+        originX: f.x,
+        originY: f.y - 32,
+        vx: f.facing * 2.2,
+        vy: 0,
+        w: 66,
+        h: 58,
+        damage: Math.round(108 * dmgMult),
+        chipDamage: 24,
+        knockbackX: f.facing * 10.6,
+        knockbackY: -3.2,
+        hitstun: 34,
+        life: 16,
+        maxLife: 16,
+        color: '#a855f7',
+        brightColor: '#f8fafc',
+        hasHit: false,
+        frame: 0,
+      });
+      return;
+    }
+
+    // Kenjaku [4]: Base Cursed Energy Reinforcement | Form 1 Reverse Cursed Technique | Final Tengen's Barrier Shatter!
+    if (f.config.id === 'kenjaku') {
+      const dmgMult = this.getDamageMult(f);
+      const cdMult = this.getCooldownMult(f);
+      if (f.formLevel >= 2) {
+        f.cdDomain = Math.round(420 * cdMult);
+        f.state = 'domainCast';
+        f.stateFrame = 0;
+        f.invulnFrames = 36;
+        // Destroy ALL enemy summons on the field!
+        const destroyedCount = this.summons.filter((s) => s.owner !== f.slot).length;
+        this.summons = this.summons.filter((s) => s.owner === f.slot);
+        this.triggerCutIn(f, "TENGEN'S BARRIER SHATTER", destroyedCount > 0 ? `SHATTERED ${destroyedCount} SUMMON(S)!` : 'MASSIVE DARK SHOCKWAVE', '#991b1b', () => {
+          this.screenFlashAlpha = 0.8;
+          this.screenFlashColor = '#fca5a5';
+          this.triggerShake(13, 30);
+          this.spawnImpactRing(f.x, f.y - 34, '#7f1d1d', 150);
+          this.spawnImpactRing(f.x, f.y - 34, '#09090b', 110);
+          this.spawnSparks(f.x, f.y - 34, '#fca5a5', '#581c87', 36);
+          sound.domainShatter();
+          this.projectiles.push({
+            id: this.nextId++,
+            owner: f.slot,
+            fighterId: 'kenjaku',
+            kind: 'barrierShatter',
+            x: f.x,
+            y: f.y - 36,
+            originX: f.x,
+            originY: f.y - 36,
+            vx: 0,
+            vy: 0,
+            w: 380,
+            h: 180,
+            damage: Math.round(255 * dmgMult),
+            chipDamage: 52,
+            knockbackX: f.facing * 12.5,
+            knockbackY: -6.0,
+            hitstun: 46,
+            life: 28,
+            maxLife: 28,
+            color: '#09090b',
+            brightColor: '#ef4444',
+            hasHit: false,
+            frame: 0,
+          });
+        });
+        return;
+      }
+      if (f.formLevel === 1) {
+        // Reverse Cursed Technique: cyan positive energy heal + full debuff cleanse!
+        f.cdDomain = Math.round(340 * cdMult);
+        f.state = 'transform';
+        f.stateFrame = 0;
+        f.invulnFrames = 24;
+        const heal = this.isHealingBlocked(f) ? 0 : 260;
+        if (heal > 0) {
+          f.hp = Math.min(f.maxHpCurrent, f.hp + heal);
+          f.displayHp = Math.max(f.displayHp, f.hp);
+          this.spawnDamagePopup(f.x, f.y - 54, `+${heal} HP`, '#67e8f9', true);
+        }
+        f.burnFrames = 0;
+        f.groundStunFrames = 0;
+        f.domainSlowFrames = 0;
+        f.domainSilencedFrames = 0;
+        f.domainStunnedFrames = 0;
+        f.guardBrokenFrames = 0;
+        f.guardHp = 100;
+        this.spawnImpactRing(f.x, f.y - 32, '#22d3ee', 66);
+        this.spawnImpactRing(f.x, f.y - 32, '#ecfeff', 42);
+        this.spawnSparks(f.x, f.y - 32, '#67e8f9', '#ffffff', 22);
+        this.setStatus(f, heal > 0 ? `RCT +${heal} HP · CLEANSED` : 'DEBUFFS CLEANSED', '#67e8f9', 65);
+        this.setCallout('REVERSE CURSED TECHNIQUE', 'POSITIVE ENERGY', 'gold', 38);
+        sound.spiritFull();
+        return;
+      }
+      // Base Form: Cursed Energy Reinforcement — guard-breaking dark purple palm dash!
+      f.cdDomain = Math.round(240 * cdMult);
+      f.state = 'heavy';
+      f.stateFrame = 0;
+      f.vx = f.facing * 14.2;
+      f.invulnFrames = Math.max(f.invulnFrames, 16);
+      this.spawnImpactRing(f.x + f.facing * 24, f.y - 30, '#a855f7', 52);
+      this.spawnSparks(f.x + f.facing * 24, f.y - 30, '#d8b4fe', '#3b0764', 18);
+      this.setCallout('CURSED REINFORCEMENT', 'GUARD BREAK DASH', 'gold', 30);
+      sound.dash();
+      this.projectiles.push({
+        id: this.nextId++,
+        owner: f.slot,
+        fighterId: 'kenjaku',
+        kind: 'miniUzumaki',
+        x: f.x + f.facing * 42,
+        y: f.y - 30,
+        originX: f.x,
+        originY: f.y - 30,
+        vx: f.facing * 11.5,
+        vy: 0,
+        w: 58,
+        h: 48,
+        damage: Math.round(112 * dmgMult),
+        chipDamage: 32,
+        knockbackX: f.facing * 10.5,
+        knockbackY: -3.2,
+        hitstun: 36,
+        guardBreak: true,
+        life: 16,
+        maxLife: 16,
+        color: '#581c87',
+        brightColor: '#e9d5ff',
+        hasHit: false,
+        frame: 0,
+      });
+      return;
+    }
+
+    // Kurama Link Mode Ability 4: Kurama Avatar Roar (Massive AoE + Roar Buff)!
+    if (f.isKlmActive && f.config.id === 'naruto') {
+      this.activeSequence = null;
+      f.cdDomain = Math.round(390 * this.getCooldownMult(f));
+      f.state = 'domainCast';
+      f.stateFrame = 0;
+      f.invulnFrames = 40;
+      f.adaptBuffFrames = Math.max(f.adaptBuffFrames, 180);
+      const dmg = Math.round(225 * this.getDamageMult(f));
+      this.triggerCutIn(f, 'KURAMA AVATAR ROAR', '3RD FINAL FORM · NINE-TAILS WRATH', '#facc15', () => {
+        this.screenFlashAlpha = 0.82;
         this.screenFlashColor = '#fef08a';
-        this.triggerShake(11, 28);
-        this.spawnImpactRing(f.x, f.y - 38, '#facc15', 110);
-        this.spawnImpactRing(f.x, f.y - 38, '#f97316', 84);
-        this.spawnSparks(f.x, f.y - 38, '#fef08a', '#f97316', 28);
+        this.triggerShake(13, 34);
+        this.spawnImpactRing(f.x, f.y - 40, '#fef08a', 140);
+        this.spawnImpactRing(f.x, f.y - 40, '#f97316', 105);
+        this.spawnImpactRing(f.x, f.y - 40, '#ef4444', 76);
+        this.spawnSparks(f.x, f.y - 40, '#fef9c3', '#f97316', 38);
         sound.koGong();
         this.projectiles.push({
           id: this.nextId++,
           owner: f.slot,
           fighterId: 'naruto',
           kind: 'kuramaRoar',
-          x: f.x + f.facing * 20,
-          y: f.y - 40,
+          x: f.x + f.facing * 26,
+          y: f.y - 46,
           originX: f.x,
-          originY: f.y - 40,
-          vx: f.facing * 1.4,
+          originY: f.y - 46,
+          vx: f.facing * 2.2,
           vy: 0,
-          w: 180,
-          h: 110,
+          w: 240,
+          h: 140,
           damage: dmg,
-          chipDamage: 40,
-          knockbackX: f.facing * 11.5,
-          knockbackY: -5.4,
-          hitstun: 34,
-          life: 28,
-          maxLife: 28,
+          chipDamage: 55,
+          knockbackX: f.facing * 13.5,
+          knockbackY: -6.8,
+          hitstun: 40,
+          life: 36,
+          maxLife: 36,
           color: '#facc15',
           brightColor: '#fef9c3',
           hasHit: false,
@@ -7379,6 +8323,10 @@ export class FightingGameEngine {
         } else if (d.kind === 'benevolent_shrine') {
           this.spawnImpactRing(opp.x, opp.y - 30, '#fbbf24', 56);
           this.setStatus(opp, 'ANTI-HEAL!', '#fbbf24', 58);
+        } else if (d.kind === 'self_embodiment') {
+          opp.domainSlowFrames = Math.max(opp.domainSlowFrames, 90);
+          this.spawnImpactRing(opp.x, opp.y - 30, '#e879f9', 62);
+          this.setStatus(opp, 'SOUL LOCKED!', '#f5d0fe', 62);
         }
         this.applyDomainOverdriveBonus(f, opp, d);
         this.screenFlashAlpha = 0.78;
@@ -7437,33 +8385,279 @@ export class FightingGameEngine {
   }
 
   private fireSkill1(f: FighterRuntime, opp: FighterRuntime) {
-    // Kurama Link Mode Ability 1: Chakra Claw Rush!
+    // Mahito Phase 2 Raid Boss [1]: Soul Multiplicity: Blade-Arm Flurry!
+    if (f.visualVariant === 'mahito_boss') {
+      f.facing = opp.x >= f.x ? 1 : -1;
+      f.vx = f.facing * 13.8;
+      this.setCallout('SOUL MULTIPLICITY', 'BLADE-ARM FLURRY', 'crimson', 24);
+      this.spawnImpactRing(f.x + f.facing * 24, f.y - 30, '#e879f9', 42);
+      this.projectiles.push({
+        id: this.nextId++,
+        owner: f.slot,
+        fighterId: f.config.id,
+        kind: 'mahitoBladeDash',
+        x: f.x + f.facing * 36,
+        y: f.y - 30,
+        originX: f.x,
+        originY: f.y - 30,
+        vx: f.facing * 12.2,
+        vy: 0,
+        w: 66,
+        h: 46,
+        damage: 84,
+        chipDamage: 20,
+        knockbackX: f.facing * 7.8,
+        knockbackY: -3.2,
+        hitstun: 24,
+        life: 24,
+        maxLife: 24,
+        color: '#94a3b8',
+        brightColor: '#e879f9',
+        hasHit: false,
+        frame: 0,
+      });
+      sound.dash();
+      return;
+    }
+
+    // Kaguya Otsutsuki [1]: Base Ash Bones | Form 1 Eighty Gods Vacuum Attack | Final God Tree Root Apocalypse!
+    if (f.config.id === 'kaguya') {
+      const dmgMult = this.getDamageMult(f);
+      if (f.formLevel >= 2) {
+        this.setCallout('GOD TREE ROOTS', 'CHAKRA DRAIN', 'crimson', 34);
+        this.triggerShake(8, 18);
+        sound.hit('heavy');
+        const tx = clamp(opp.x, STAGE_LEFT + 32, STAGE_RIGHT - 32);
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: f.slot,
+          fighterId: 'kaguya',
+          kind: 'godTreeRoots',
+          x: tx,
+          y: GROUND_Y - 30,
+          originX: tx,
+          originY: GROUND_Y,
+          vx: 0,
+          vy: 0,
+          w: 118,
+          h: 82,
+          damage: Math.round(126 * dmgMult),
+          chipDamage: 24,
+          knockbackX: 0,
+          knockbackY: -2.0,
+          hitstun: 44,
+          life: 36,
+          maxLife: 36,
+          color: '#3f2720',
+          brightColor: '#a855f7',
+          hasHit: false,
+          frame: 0,
+        });
+        return;
+      }
+      if (f.formLevel === 1) {
+        this.setCallout('EIGHTY GODS VACUUM ATTACK', 'GUARD-SHREDDING FISTS', 'crimson', 34);
+        this.triggerShake(7, 16);
+        sound.special();
+        for (let fi = 0; fi < 5; fi++) {
+          this.projectiles.push({
+            id: this.nextId++,
+            owner: f.slot,
+            fighterId: 'kaguya',
+            kind: 'vacuumFists',
+            x: f.x + f.facing * (28 + fi * 12),
+            y: f.y - 26 - (fi % 3) * 10,
+            originX: f.x,
+            originY: f.y - 32,
+            vx: f.facing * (12.2 + (fi % 2) * 1.4),
+            vy: 0,
+            w: 44,
+            h: 34,
+            damage: Math.round(38 * dmgMult),
+            chipDamage: 10,
+            knockbackX: f.facing * 5.8,
+            knockbackY: -1.4,
+            hitstun: 18,
+            guardBreak: fi === 4,
+            delayFrames: fi * 4,
+            life: 44,
+            maxLife: 44,
+            color: '#c084fc',
+            brightColor: '#f8fafc',
+            hasHit: false,
+            frame: 0,
+          });
+        }
+        return;
+      }
+      // Base Form: All-Killing Ash Bones (guard-piercing + DoT!)
+      this.setCallout('ALL-KILLING ASH BONES', 'GUARD PIERCE · DOT', 'gold', 26);
+      sound.special();
+      for (let bi = 0; bi < 3; bi++) {
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: f.slot,
+          fighterId: 'kaguya',
+          kind: 'ashBone',
+          x: f.x + f.facing * (24 + bi * 10),
+          y: f.y - 30 - (bi - 1) * 8,
+          originX: f.x,
+          originY: f.y - 30,
+          vx: f.facing * 12.6,
+          vy: 0,
+          w: 30,
+          h: 10,
+          damage: Math.round(38 * dmgMult),
+          chipDamage: 14,
+          knockbackX: f.facing * 4.5,
+          knockbackY: -1.2,
+          hitstun: 20,
+          guardBreak: true,
+          delayFrames: bi * 5,
+          life: 48,
+          maxLife: 48,
+          color: '#64748b',
+          brightColor: '#e2e8f0',
+          hasHit: false,
+          frame: 0,
+        });
+      }
+      return;
+    }
+
+    // Kenjaku [1]: Base Spirit Swarm | Form 1 Gravity Crush | Final Maximum: Uzumaki!
+    if (f.config.id === 'kenjaku') {
+      const dmgMult = this.getDamageMult(f);
+      if (f.formLevel >= 2) {
+        this.spawnImpactRing(f.x + f.facing * 32, f.y - 34, '#991b1b', 62);
+        this.spawnImpactRing(f.x + f.facing * 32, f.y - 34, '#09090b', 42);
+        this.spawnSparks(f.x + f.facing * 32, f.y - 34, '#fca5a5', '#581c87', 24);
+        this.triggerShake(9, 20);
+        this.setCallout('MAXIMUM: UZUMAKI', 'SCREEN-WIDE BEAM', 'crimson', 40);
+        sound.koGong();
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: f.slot,
+          fighterId: 'kenjaku',
+          kind: 'maximumUzumaki',
+          x: f.x + f.facing * 185,
+          y: f.y - 34,
+          originX: f.x + f.facing * 26,
+          originY: f.y - 34,
+          vx: f.facing * 2.2,
+          vy: 0,
+          w: 360,
+          h: 64,
+          damage: Math.round(195 * dmgMult),
+          chipDamage: 42,
+          knockbackX: f.facing * 12.2,
+          knockbackY: -4.8,
+          hitstun: 44,
+          guardBreak: true,
+          life: 34,
+          maxLife: 34,
+          color: '#09090b',
+          brightColor: '#ef4444',
+          hasHit: false,
+          multiHit: true,
+          frame: 0,
+        });
+        return;
+      }
+      if (f.formLevel === 1) {
+        this.spawnImpactRing(f.x, GROUND_Y - 12, '#7e22ce', 96);
+        this.spawnImpactRing(f.x, f.y - 24, '#e9d5ff', 68);
+        this.triggerShake(7, 16);
+        this.setCallout('GRAVITY CRUSH', 'ANTI-GRAVITY FIELD', 'gold', 30);
+        sound.hit('heavy');
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: f.slot,
+          fighterId: 'kenjaku',
+          kind: 'gravityCrush',
+          x: f.x,
+          y: GROUND_Y - 18,
+          originX: f.x,
+          originY: GROUND_Y,
+          vx: 0,
+          vy: 0,
+          w: 196,
+          h: 72,
+          damage: Math.round(118 * dmgMult),
+          chipDamage: 24,
+          knockbackX: f.facing * 2.4,
+          knockbackY: 8.5,
+          hitstun: 54,
+          life: 26,
+          maxLife: 26,
+          color: '#7e22ce',
+          brightColor: '#e9d5ff',
+          hasHit: false,
+          frame: 0,
+        });
+        return;
+      }
+      // Base Form: Cursed Spirit Swarm rushing along the ground!
+      this.spawnSparks(f.x + f.facing * 28, f.y - 20, '#a855f7', '#09090b', 16);
+      this.setCallout('CURSED SPIRIT SWARM', 'PSEUDO-GETO', 'gold', 24);
+      sound.special();
+      this.projectiles.push({
+        id: this.nextId++,
+        owner: f.slot,
+        fighterId: 'kenjaku',
+        kind: 'cursedSwarm',
+        x: f.x + f.facing * 36,
+        y: GROUND_Y - 22,
+        originX: f.x,
+        originY: GROUND_Y - 22,
+        vx: f.facing * 8.4,
+        vy: 0,
+        w: 66,
+        h: 44,
+        damage: Math.round(92 * dmgMult),
+        chipDamage: 18,
+        knockbackX: f.facing * 8.5,
+        knockbackY: -3.2,
+        hitstun: 26,
+        life: 52,
+        maxLife: 52,
+        color: '#3b0764',
+        brightColor: '#c084fc',
+        hasHit: false,
+        frame: 0,
+      });
+      return;
+    }
+
+    // Kurama Link Mode Ability 1: Chakra Claw Rush (Triple Extending Arms + Lunge)!
     if (f.isKlmActive && f.config.id === 'naruto') {
-      const dmg = Math.round(62 * this.getDamageMult(f));
-      f.vx = f.facing * 10.5;
-      f.invulnFrames = Math.max(f.invulnFrames, 14);
-      this.spawnSparks(f.x + f.facing * 22, f.y - 28, '#facc15', '#fef9c3', 12);
-      this.setCallout('CHAKRA CLAW RUSH', undefined, 'gold', 24);
+      const dmg = Math.round(78 * this.getDamageMult(f));
+      f.vx = f.facing * 12.8;
+      f.invulnFrames = Math.max(f.invulnFrames, 18);
+      this.spawnSparks(f.x + f.facing * 24, f.y - 28, '#facc15', '#fef9c3', 18);
+      this.spawnImpactRing(f.x + f.facing * 20, f.y - 28, '#fde047', 42);
+      this.triggerShake(4, 10);
+      this.setCallout('CHAKRA CLAW RUSH', 'KURAMA 3RD FORM', 'gold', 26);
       this.projectiles.push({
         id: this.nextId++,
         owner: f.slot,
         fighterId: 'naruto',
         kind: 'chakraClawRush',
-        x: f.x + f.facing * 36,
+        x: f.x + f.facing * 44,
         y: f.y - 30,
         originX: f.x,
         originY: f.y - 30,
-        vx: f.facing * 9.8,
+        vx: f.facing * 12.2,
         vy: 0,
-        w: 66,
-        h: 42,
+        w: 84,
+        h: 52,
         damage: dmg,
-        chipDamage: 16,
-        knockbackX: f.facing * 4.5,
-        knockbackY: -2.0,
-        hitstun: 22,
-        life: 28,
-        maxLife: 28,
+        chipDamage: 22,
+        knockbackX: f.facing * 5.8,
+        knockbackY: -2.6,
+        hitstun: 26,
+        life: 32,
+        maxLife: 32,
         color: '#facc15',
         brightColor: '#fef08a',
         hasHit: false,
@@ -8174,31 +9368,310 @@ export class FightingGameEngine {
   }
 
   private fireSkill2(f: FighterRuntime, opp: FighterRuntime) {
-    // Kurama Link Mode Ability 2: Mini Tailed Beast Bomb!
+    // Mahito Phase 2 Raid Boss [2]: Body Repel — surging transfigured soul wave!
+    if (f.visualVariant === 'mahito_boss') {
+      f.facing = opp.x >= f.x ? 1 : -1;
+      this.setCallout('BODY REPEL', 'TRANSFIGURED SOUL WAVE', 'crimson', 26);
+      this.spawnImpactRing(f.x + f.facing * 26, f.y - 30, '#c084fc', 50);
+      this.spawnSparks(f.x + f.facing * 26, f.y - 30, '#fdf4ff', '#7e22ce', 14);
+      this.projectiles.push({
+        id: this.nextId++,
+        owner: f.slot,
+        fighterId: f.config.id,
+        kind: 'mahitoBodyRepel',
+        x: f.x + f.facing * 32,
+        y: f.y - 28,
+        originX: f.x,
+        originY: f.y - 28,
+        vx: f.facing * 8.4,
+        vy: 0,
+        w: 62,
+        h: 44,
+        damage: 92,
+        chipDamage: 24,
+        knockbackX: f.facing * 9.8,
+        knockbackY: -4.2,
+        hitstun: 28,
+        life: 52,
+        maxLife: 52,
+        color: '#a855f7',
+        brightColor: '#f5d0fe',
+        hasHit: false,
+        frame: 0,
+      });
+      this.triggerShake(5.5, 10);
+      sound.hit('heavy');
+      return;
+    }
+
+    // Kaguya Otsutsuki [2]: Base Byakugan Pulse | Form 1 Ice World: Freezing Prison | Final Dimensional Bone Storm!
+    if (f.config.id === 'kaguya') {
+      const dmgMult = this.getDamageMult(f);
+      if (f.formLevel >= 2) {
+        this.setCallout('DIMENSIONAL BONE STORM', '4-PORTAL CROSSFIRE', 'crimson', 34);
+        sound.special();
+        const origins = [
+          { x: STAGE_LEFT + 20, y: GROUND_Y - 34, vx: 11.4, vy: 0 },
+          { x: STAGE_RIGHT - 20, y: GROUND_Y - 34, vx: -11.4, vy: 0 },
+          { x: clamp(opp.x - 50, STAGE_LEFT + 24, STAGE_RIGHT - 24), y: 58, vx: 2.8, vy: 6.4 },
+          { x: clamp(opp.x + 50, STAGE_LEFT + 24, STAGE_RIGHT - 24), y: 58, vx: -2.8, vy: 6.4 },
+        ];
+        origins.forEach((o, idx) => {
+          this.spawnImpactRing(o.x, o.y, '#09090b', 30);
+          this.projectiles.push({
+            id: this.nextId++,
+            owner: f.slot,
+            fighterId: 'kaguya',
+            kind: 'ashBone',
+            x: o.x,
+            y: o.y,
+            originX: o.x,
+            originY: o.y,
+            vx: o.vx,
+            vy: o.vy,
+            w: 32,
+            h: 12,
+            damage: Math.round(48 * dmgMult),
+            chipDamage: 16,
+            knockbackX: Math.sign(o.vx) * 4.5,
+            knockbackY: -1.6,
+            hitstun: 22,
+            guardBreak: true,
+            delayFrames: idx * 6,
+            life: 48,
+            maxLife: 48,
+            color: '#64748b',
+            brightColor: '#f8fafc',
+            hasHit: false,
+            frame: 0,
+          });
+        });
+        return;
+      }
+      if (f.formLevel === 1) {
+        this.dimensionMode = 'ice';
+        this.dimensionTimer = 240;
+        this.setCallout('ICE WORLD: FREEZING PRISON', '2-SECOND FREEZE', 'gold', 34);
+        this.triggerShake(7, 16);
+        sound.hit('heavy');
+        const tx = clamp(opp.x, STAGE_LEFT + 28, STAGE_RIGHT - 28);
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: f.slot,
+          fighterId: 'kaguya',
+          kind: 'iceWorldPrison',
+          x: tx,
+          y: GROUND_Y - 34,
+          originX: tx,
+          originY: GROUND_Y,
+          vx: 0,
+          vy: 0,
+          w: 112,
+          h: 82,
+          damage: Math.round(92 * dmgMult),
+          chipDamage: 20,
+          knockbackX: 0,
+          knockbackY: -1.5,
+          hitstun: 118,
+          life: 32,
+          maxLife: 32,
+          color: '#38bdf8',
+          brightColor: '#e0f2fe',
+          hasHit: false,
+          frame: 0,
+        });
+        return;
+      }
+      // Base Form: Byakugan Chakra Pulse
+      this.spawnImpactRing(f.x, f.y - 30, '#e9d5ff', 88);
+      this.triggerShake(5.5, 12);
+      this.setCallout('BYAKUGAN CHAKRA PULSE', 'KNOCKBACK & STUN', 'gold', 24);
+      sound.hit('heavy');
+      this.projectiles.push({
+        id: this.nextId++,
+        owner: f.slot,
+        fighterId: 'kaguya',
+        kind: 'byakuganPulse',
+        x: f.x,
+        y: f.y - 30,
+        originX: f.x,
+        originY: f.y - 30,
+        vx: 0,
+        vy: 0,
+        w: 168,
+        h: 82,
+        damage: Math.round(78 * dmgMult),
+        chipDamage: 18,
+        knockbackX: f.facing * 10.2,
+        knockbackY: -3.2,
+        hitstun: 36,
+        life: 18,
+        maxLife: 18,
+        color: '#e2e8f0',
+        brightColor: '#c084fc',
+        hasHit: false,
+        frame: 0,
+      });
+      return;
+    }
+
+    // Kenjaku [2]: Base Playful Cloud 3-Hit | Form 1 Ganesha Stomp | Final Mini Uzumaki Counter!
+    if (f.config.id === 'kenjaku') {
+      const dmgMult = this.getDamageMult(f);
+      if (f.formLevel >= 2) {
+        this.spawnImpactRing(f.x + f.facing * 34, f.y - 32, '#ef4444', 56);
+        this.spawnImpactRing(f.x + f.facing * 34, f.y - 32, '#09090b', 34);
+        this.triggerShake(7, 14);
+        this.setCallout('MINI UZUMAKI', 'POINT-BLANK BLAST', 'crimson', 26);
+        sound.superFreeze();
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: f.slot,
+          fighterId: 'kenjaku',
+          kind: 'miniUzumaki',
+          x: f.x + f.facing * 40,
+          y: f.y - 32,
+          originX: f.x,
+          originY: f.y - 32,
+          vx: f.facing * 12.6,
+          vy: 0,
+          w: 72,
+          h: 62,
+          damage: Math.round(132 * dmgMult),
+          chipDamage: 26,
+          knockbackX: f.facing * 14.0,
+          knockbackY: -4.2,
+          hitstun: 38,
+          life: 24,
+          maxLife: 24,
+          color: '#09090b',
+          brightColor: '#f87171',
+          hasHit: false,
+          frame: 0,
+        });
+        return;
+      }
+      if (f.formLevel === 1) {
+        // Special Grade: Ganesha — summons elephant curse behind him & reflects projectiles + pushes back!
+        this.spawnImpactRing(f.x + f.facing * 18, f.y - 32, '#c084fc', 88);
+        this.triggerShake(6, 14);
+        this.setCallout('SPECIAL GRADE: GANESHA', 'OBSTACLE REMOVED', 'gold', 32);
+        sound.hit('heavy');
+        // Push back / clear opposing projectiles!
+        this.projectiles = this.projectiles.filter(
+          (pr) => pr.owner === f.slot || Math.abs(pr.x - f.x) > 165
+        );
+        // Spawn brief Ganesha summon visual behind Kenjaku
+        this.summons = this.summons.filter((s) => !(s.owner === f.slot && s.kind === 'ganesha'));
+        this.summons.push({
+          id: this.nextId++,
+          owner: f.slot,
+          kind: 'ganesha',
+          name: 'GANESHA',
+          x: clamp(f.x - f.facing * 26, STAGE_LEFT + 22, STAGE_RIGHT - 22),
+          y: GROUND_Y,
+          vx: 0,
+          vy: 0,
+          facing: f.facing,
+          color: '#a855f7',
+          brightColor: '#f3e8ff',
+          life: 96,
+          maxLife: 96,
+          attackCooldown: 40,
+          attackAnim: 20,
+          frame: 0,
+        });
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: f.slot,
+          fighterId: 'kenjaku',
+          kind: 'ganeshaStomp',
+          x: f.x + f.facing * 52,
+          y: GROUND_Y - 26,
+          originX: f.x,
+          originY: GROUND_Y,
+          vx: f.facing * 4.6,
+          vy: 0,
+          w: 148,
+          h: 82,
+          damage: Math.round(98 * dmgMult),
+          chipDamage: 22,
+          knockbackX: f.facing * 12.2,
+          knockbackY: -4.2,
+          hitstun: 36,
+          life: 24,
+          maxLife: 24,
+          color: '#a855f7',
+          brightColor: '#f3e8ff',
+          hasHit: false,
+          frame: 0,
+        });
+        return;
+      }
+      // Base Form: Playful Cloud Strike — rapid 3-hit melee flurry with red three-section staff!
+      f.vx = f.facing * 9.5;
+      this.setCallout('PLAYFUL CLOUD', '3-HIT STRIKE', 'crimson', 24);
+      sound.swing(true);
+      for (let hi = 0; hi < 3; hi++) {
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: f.slot,
+          fighterId: 'kenjaku',
+          kind: 'playfulCloud',
+          x: f.x + f.facing * (34 + hi * 14),
+          y: f.y - 30 - (hi === 1 ? 8 : 0),
+          originX: f.x,
+          originY: f.y - 30,
+          vx: f.facing * 6.2,
+          vy: 0,
+          w: 58,
+          h: 36,
+          damage: Math.round((34 + hi * 8) * dmgMult),
+          chipDamage: 9,
+          knockbackX: f.facing * (hi === 2 ? 7.8 : 2.6),
+          knockbackY: hi === 2 ? -3.4 : -0.8,
+          hitstun: hi === 2 ? 26 : 16,
+          delayFrames: hi * 6,
+          life: 16,
+          maxLife: 16,
+          color: '#dc2626',
+          brightColor: '#fca5a5',
+          hasHit: false,
+          frame: 0,
+        });
+      }
+      return;
+    }
+
+    // Kurama Link Mode Ability 2: Mini Tailed Beast Bomb (High-Speed Explosive Sphere)!
     if (f.isKlmActive && f.config.id === 'naruto') {
-      const dmg = Math.round(108 * this.getDamageMult(f));
-      this.spawnImpactRing(f.x + f.facing * 26, f.y - 30, '#9333ea', 38);
-      this.setCallout('MINI BIJUU BOMB', undefined, 'gold', 28);
+      const dmg = Math.round(138 * this.getDamageMult(f));
+      const aimY = clamp((opp.y - 30 - (f.y - 30)) * 0.09, -3.2, 3.2);
+      this.spawnImpactRing(f.x + f.facing * 30, f.y - 30, '#a855f7', 48);
+      this.spawnImpactRing(f.x + f.facing * 30, f.y - 30, '#facc15', 30);
+      this.spawnSparks(f.x + f.facing * 30, f.y - 30, '#e879f9', '#09090b', 16);
+      this.triggerShake(5, 12);
+      this.setCallout('MINI BIJUU BOMB', 'KURAMA 3RD FORM', 'gold', 30);
       this.projectiles.push({
         id: this.nextId++,
         owner: f.slot,
         fighterId: 'naruto',
         kind: 'miniBijuuBomb',
-        x: f.x + f.facing * 30,
+        x: f.x + f.facing * 34,
         y: f.y - 30,
         originX: f.x,
         originY: f.y - 30,
-        vx: f.facing * 10.6,
-        vy: 0,
-        w: 44,
-        h: 44,
+        vx: f.facing * 12.8,
+        vy: aimY,
+        w: 56,
+        h: 56,
         damage: dmg,
-        chipDamage: 26,
-        knockbackX: f.facing * 7.8,
-        knockbackY: -3.5,
-        hitstun: 26,
-        life: 44,
-        maxLife: 44,
+        chipDamage: 34,
+        knockbackX: f.facing * 9.5,
+        knockbackY: -4.6,
+        hitstun: 32,
+        life: 52,
+        maxLife: 52,
         color: '#09090b',
         brightColor: '#c084fc',
         hasHit: false,
@@ -9264,9 +10737,18 @@ export class FightingGameEngine {
     return alive[0];
   }
 
+  private isMinionsOnlyPhase(): boolean {
+    return (
+      this.mode === 'RAID' &&
+      this.raidPhase === 1 &&
+      (this.raidId === 'arising_igris' || this.raidId === 'shibuya_incident')
+    );
+  }
+
   private updateRaidAllies() {
     if (this.mode !== 'RAID' || this.raidAllies.length === 0) return;
     const boss = this.fighters[1];
+    const minionsOnly = this.isMinionsOnlyPhase();
     for (const ally of this.raidAllies) {
       const f = ally.fighter;
       if (f.displayHp > f.hp) f.displayHp = Math.max(f.hp, f.displayHp - 5.5);
@@ -9288,21 +10770,24 @@ export class FightingGameEngine {
       if (!f.attackHasHit) {
         const hb = this.getActiveHitbox(f);
         if (hb) {
-          if (this.raidId === 'arising_igris' && this.raidPhase === 1) {
-            for (const m of this.raidMinions) {
-              if (m.hp > 0 && rectsOverlap(hb.x, hb.y, hb.w, hb.h, m.x - 16, m.y - 50, 32, 50)) {
-                this.damageRaidMinion(m, hb.data.damage * this.getDamageMult(f), f.facing, f);
-                f.attackHasHit = true;
-                break;
-              }
+          let hitMinion = false;
+          for (const m of this.raidMinions) {
+            const mw = m.isBoss ? 22 : 16;
+            const mh = m.isBoss ? 60 : 50;
+            if (m.hp > 0 && rectsOverlap(hb.x, hb.y, hb.w, hb.h, m.x - mw, m.y - mh, mw * 2, mh)) {
+              this.damageRaidMinion(m, hb.data.damage * this.getDamageMult(f), f.facing, f);
+              f.attackHasHit = true;
+              hitMinion = true;
+              break;
             }
-          } else {
+          }
+          if (!hitMinion && !minionsOnly) {
             this.tryHit(f, boss, hb);
           }
         }
       }
       // Boss melee hit against ally
-      if (!boss.attackHasHit && !(this.raidId === 'arising_igris' && this.raidPhase === 1)) {
+      if (!boss.attackHasHit && !minionsOnly) {
         const bhb = this.getActiveHitbox(boss);
         if (bhb) this.tryHit(boss, f, bhb);
       }
@@ -9321,12 +10806,13 @@ export class FightingGameEngine {
       }
       if (m.flashFrames > 0) m.flashFrames--;
       if (m.attackCd > 0) m.attackCd--;
+      if (m.specialCd && m.specialCd > 0) m.specialCd--;
       m.stateFrame++;
 
       if (m.state === 'hitstun') {
         m.x = clamp(m.x + m.vx, STAGE_LEFT + 16, STAGE_RIGHT - 16);
         m.vx *= 0.82;
-        if (m.stateFrame >= 16) {
+        if (m.stateFrame >= (m.isBoss ? 12 : 16)) {
           m.state = 'idle';
           m.stateFrame = 0;
         }
@@ -9345,19 +10831,126 @@ export class FightingGameEngine {
       }
       m.facing = target.x >= m.x ? 1 : -1;
 
+      // Special attacks for Jogo (fire blasts & meteors) and Hanami (wooden root spikes)
+      if (m.kind === 'jogo' && (m.specialCd ?? 0) <= 0) {
+        m.specialCd = 128;
+        m.state = 'swing';
+        m.stateFrame = 0;
+        if (Math.random() < 0.56) {
+          this.projectiles.push({
+            id: this.nextId++,
+            owner: 1,
+            fighterId: 'rengoku',
+            kind: 'jogoFireBlast',
+            x: m.x + m.facing * 24,
+            y: m.y - 32,
+            originX: m.x,
+            originY: m.y - 32,
+            vx: m.facing * 9.0,
+            vy: 0,
+            w: 48,
+            h: 40,
+            damage: 66,
+            chipDamage: 16,
+            knockbackX: m.facing * 6.4,
+            knockbackY: -2.4,
+            hitstun: 20,
+            life: 48,
+            maxLife: 48,
+            color: '#ea580c',
+            brightColor: '#fef08a',
+            hasHit: false,
+            frame: 0,
+          });
+          sound.special();
+        } else {
+          // Maximum Meteor sky drop!
+          this.projectiles.push({
+            id: this.nextId++,
+            owner: 1,
+            fighterId: 'rengoku',
+            kind: 'jogoMeteor',
+            x: clamp(target.x, STAGE_LEFT + 30, STAGE_RIGHT - 30),
+            y: GROUND_Y - 26,
+            originX: target.x,
+            originY: 20,
+            vx: 0,
+            vy: 0,
+            w: 68,
+            h: 64,
+            damage: 88,
+            chipDamage: 22,
+            knockbackX: m.facing * 5.2,
+            knockbackY: -4.8,
+            hitstun: 28,
+            delayFrames: 26,
+            life: 46,
+            maxLife: 46,
+            color: '#b91c1c',
+            brightColor: '#fde047',
+            hasHit: false,
+            frame: 0,
+          });
+          this.spawnImpactRing(target.x, GROUND_Y - 8, '#f97316', 44);
+          sound.koGong();
+        }
+        continue;
+      }
+
+      if (m.kind === 'hanami' && (m.specialCd ?? 0) <= 0) {
+        m.specialCd = 148;
+        m.state = 'swing';
+        m.stateFrame = 0;
+        // Wooden root spikes trapping players from the ground!
+        const tx = clamp(target.x, STAGE_LEFT + 28, STAGE_RIGHT - 28);
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: 1,
+          fighterId: 'megumi',
+          kind: 'hanamiRoots',
+          x: tx,
+          y: GROUND_Y - 28,
+          originX: tx,
+          originY: GROUND_Y,
+          vx: 0,
+          vy: 0,
+          w: 72,
+          h: 62,
+          damage: 72,
+          chipDamage: 16,
+          knockbackX: m.facing * 2.2,
+          knockbackY: -2.6,
+          hitstun: 44,
+          delayFrames: 16,
+          life: 42,
+          maxLife: 42,
+          color: '#78350f',
+          brightColor: '#4ade80',
+          hasHit: false,
+          frame: 0,
+        });
+        this.spawnImpactRing(tx, GROUND_Y - 8, '#4ade80', 46);
+        sound.hit('heavy');
+        continue;
+      }
+
+      const meleeRange = m.isBoss ? 58 : m.kind === 'mahito_minion' ? 40 : 52;
+      const meleeDmg = m.isBoss ? 44 : m.kind === 'mahito_minion' ? 20 : 34;
+      const moveSpd = m.kind === 'jogo' ? 1.85 : m.kind === 'hanami' ? 1.35 : m.kind === 'mahito_minion' ? 2.2 : 1.45;
+
       if (m.state === 'windup') {
-        if (m.stateFrame >= 20) {
+        if (m.stateFrame >= (m.kind === 'mahito_minion' ? 14 : 20)) {
           m.state = 'swing';
           m.stateFrame = 0;
-          // Simple sword swing hitbox against target
-          if (Math.abs(target.x - m.x) < 52 && Math.abs(target.y - m.y) < 42 && target.invulnFrames <= 0) {
-            const dmg = target.state === 'block' ? 10 : 34;
+          if (Math.abs(target.x - m.x) < meleeRange && Math.abs(target.y - m.y) < 42 && target.invulnFrames <= 0) {
+            const dmg = target.state === 'block' ? Math.round(meleeDmg * 0.3) : meleeDmg;
             target.hp = Math.max(0, target.hp - dmg);
             target.flashFrames = 8;
             target.invulnFrames = Math.max(target.invulnFrames, 16);
             target.vx = m.facing * 4.2;
-            this.spawnDamagePopup(target.x, target.y - 44, `-${dmg}`, '#38bdf8', false);
-            this.spawnSparks(target.x, target.y - 26, '#bae6fd', '#ffffff', 6);
+            const popCol = m.kind === 'jogo' ? '#fb923c' : m.kind === 'hanami' ? '#4ade80' : m.kind === 'mahito_minion' ? '#e879f9' : '#38bdf8';
+            this.spawnDamagePopup(target.x, target.y - 44, `-${dmg}`, popCol, false);
+            this.spawnSparks(target.x, target.y - 26, popCol, '#ffffff', 6);
             sound.hit('light');
             if (target.hp <= 0) target.state = 'ko';
           }
@@ -9366,11 +10959,11 @@ export class FightingGameEngine {
         if (m.stateFrame >= 16) {
           m.state = 'idle';
           m.stateFrame = 0;
-          m.attackCd = 68;
+          m.attackCd = m.isBoss ? 58 : 68;
         }
-      } else if (bestDist > 38) {
+      } else if (bestDist > (m.isBoss ? 48 : 36)) {
         m.state = 'walk';
-        m.x = clamp(m.x + m.facing * 1.45, STAGE_LEFT + 16, STAGE_RIGHT - 16);
+        m.x = clamp(m.x + m.facing * moveSpd, STAGE_LEFT + 16, STAGE_RIGHT - 16);
       } else if (m.attackCd <= 0) {
         m.state = 'windup';
         m.stateFrame = 0;
@@ -9385,23 +10978,309 @@ export class FightingGameEngine {
     const dmg = Math.max(8, Math.round(rawDmg));
     m.hp = Math.max(0, m.hp - dmg);
     m.flashFrames = 8;
-    m.vx = dir * 4.2;
+    m.vx = dir * (m.isBoss ? 2.4 : 4.2);
     m.state = m.hp <= 0 ? 'ko' : 'hitstun';
     m.stateFrame = 0;
     attacker.damageDealtMatch += dmg;
     attacker.awaken = Math.min(MAX_AWAKEN, attacker.awaken + 4);
-    this.spawnDamagePopup(m.x, m.y - 46, `-${dmg}`, '#facc15', false);
-    this.spawnSparks(m.x, m.y - 26, '#bae6fd', '#ffffff', 8);
+    this.spawnDamagePopup(m.x, m.y - (m.isBoss ? 64 : 46), `-${dmg}`, '#facc15', false);
+    this.spawnSparks(m.x, m.y - 26, m.kind === 'jogo' ? '#fb923c' : m.kind === 'hanami' ? '#4ade80' : '#bae6fd', '#ffffff', 8);
     sound.hit('light');
   }
 
   private tickRaidBossSpecials() {
     const boss = this.fighters[1];
     if (boss.hp <= 0 || boss.state === 'ko') return;
-    if (this.raidId === 'arising_igris' && this.raidPhase === 1) return;
+    if (this.isMinionsOnlyPhase()) return;
     this.raidBossSpecialTimer--;
     if (this.raidBossSpecialTimer > 0) return;
     const target = this.pickRaidBossTarget();
+
+    if (this.raidId === 'final_valley') {
+      if (this.raidPhase === 1) {
+        // Ten-Tails Madara: Truth-Seeking Orbs & Juubi Lightning Beam!
+        this.raidBossSpecialTimer = 138;
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: 1,
+          fighterId: 'madara',
+          kind: 'juubiLightningBeam',
+          x: boss.x + boss.facing * 175,
+          y: boss.y - 34,
+          originX: boss.x + boss.facing * 24,
+          originY: boss.y - 34,
+          vx: boss.facing * 2.5,
+          vy: 0,
+          w: 340,
+          h: 44,
+          damage: 98,
+          chipDamage: 24,
+          knockbackX: boss.facing * 10.2,
+          knockbackY: -3.0,
+          hitstun: 30,
+          life: 32,
+          maxLife: 32,
+          color: '#a855f7',
+          brightColor: '#f8fafc',
+          hasHit: false,
+          multiHit: true,
+          frame: 0,
+        });
+        sound.special();
+      } else {
+        // Susanoo-Cloaked Kurama: giant purple sword slashes & Tailed Beast Bombs!
+        this.raidBossSpecialTimer = 134;
+        if (Math.random() < 0.56) {
+          this.projectiles.push({
+            id: this.nextId++,
+            owner: 1,
+            fighterId: 'madara',
+            kind: 'susanooPurpleSlash',
+            x: boss.x + boss.facing * 36,
+            y: boss.y - 36,
+            originX: boss.x,
+            originY: boss.y - 36,
+            vx: boss.facing * 10.4,
+            vy: 0,
+            w: 72,
+            h: 82,
+            damage: 102,
+            chipDamage: 26,
+            knockbackX: boss.facing * 9.5,
+            knockbackY: -3.4,
+            hitstun: 28,
+            life: 48,
+            maxLife: 48,
+            color: '#7e22ce',
+            brightColor: '#e9d5ff',
+            hasHit: false,
+            frame: 0,
+          });
+        } else {
+          this.projectiles.push({
+            id: this.nextId++,
+            owner: 1,
+            fighterId: 'naruto',
+            kind: 'miniBijuuBomb',
+            x: boss.x + boss.facing * 36,
+            y: boss.y - 32,
+            originX: boss.x,
+            originY: boss.y - 32,
+            vx: boss.facing * 10.2,
+            vy: 0,
+            w: 58,
+            h: 58,
+            damage: 112,
+            chipDamage: 28,
+            knockbackX: boss.facing * 11.2,
+            knockbackY: -4.2,
+            hitstun: 32,
+            life: 52,
+            maxLife: 52,
+            color: '#09090b',
+            brightColor: '#a855f7',
+            hasHit: false,
+            frame: 0,
+          });
+        }
+        sound.hit('heavy');
+      }
+      return;
+    }
+
+    if (this.raidId === 'rabbit_goddess') {
+      if (this.raidPhase === 1) {
+        // Black Zetsu periodically summons White Zetsu ambushers!
+        this.raidBossSpecialTimer = 175;
+        const alive = this.raidMinions.filter((m) => m.hp > 0).length;
+        if (alive < 5) {
+          this.raidMinions.push({
+            id: this.nextId++,
+            kind: 'white_zetsu',
+            name: 'WHITE ZETSU',
+            x: clamp(target.x + (Math.random() < 0.5 ? -56 : 56), STAGE_LEFT + 20, STAGE_RIGHT - 20),
+            y: GROUND_Y,
+            vx: 0,
+            facing: -1,
+            hp: 260,
+            maxHp: 260,
+            state: 'idle',
+            stateFrame: 0,
+            flashFrames: 0,
+            attackCd: 36,
+          });
+          this.spawnImpactRing(target.x, GROUND_Y - 6, '#e2e8f0', 48);
+        }
+        sound.special();
+      } else if (this.raidPhase === 2) {
+        // Kaguya Otsutsuki swaps between Ice World & Lava World while shooting Ash Bones!
+        this.raidBossSpecialTimer = 132;
+        if (Math.random() < 0.42) {
+          this.dimensionMode = this.dimensionMode === 'ice' ? 'lava' : 'ice';
+          this.dimensionTimer = 260;
+          this.setCallout(
+            this.dimensionMode === 'ice' ? 'ICE DIMENSION' : 'LAVA DIMENSION',
+            'AMENOMINAKA SHIFT',
+            this.dimensionMode === 'ice' ? 'gold' : 'crimson',
+            44
+          );
+          sound.koGong();
+        }
+        for (let bi = 0; bi < 3; bi++) {
+          this.projectiles.push({
+            id: this.nextId++,
+            owner: 1,
+            fighterId: 'kaguya',
+            kind: 'ashBone',
+            x: boss.x + boss.facing * (24 + bi * 10),
+            y: boss.y - 30 - (bi - 1) * 10,
+            originX: boss.x,
+            originY: boss.y - 30,
+            vx: boss.facing * 10.6,
+            vy: 0,
+            w: 30,
+            h: 10,
+            damage: 56,
+            chipDamage: 16,
+            knockbackX: boss.facing * 4.5,
+            knockbackY: -1.4,
+            hitstun: 20,
+            guardBreak: true,
+            delayFrames: bi * 6,
+            life: 52,
+            maxLife: 52,
+            color: '#64748b',
+            brightColor: '#e2e8f0',
+            hasHit: false,
+            frame: 0,
+          });
+        }
+        sound.special();
+      } else {
+        // Phase 3: Giant Unstable Rabbit Tailed Beast fires massive expanding Truth-Seeking Orbs!
+        this.raidBossSpecialTimer = 152;
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: 1,
+          fighterId: 'kaguya',
+          kind: 'expansiveTso',
+          x: boss.x + boss.facing * 44,
+          y: Math.max(96, boss.y - 48),
+          originX: boss.x,
+          originY: boss.y - 48,
+          vx: boss.facing * 4.4,
+          vy: 0,
+          w: 96,
+          h: 96,
+          damage: 138,
+          chipDamage: 32,
+          knockbackX: boss.facing * 10.8,
+          knockbackY: -4.2,
+          hitstun: 34,
+          guardBreak: true,
+          life: 62,
+          maxLife: 62,
+          color: '#09090b',
+          brightColor: '#ef4444',
+          hasHit: false,
+          frame: 0,
+        });
+        this.triggerShake(9, 20);
+        sound.domainShatter();
+      }
+      return;
+    }
+
+    if (this.raidId === 'shibuya_incident') {
+      if (this.raidPhase === 2) {
+        // Phase 2: Mahito — Blade-Arm Flurry, Body Repel, Idle Transfiguration minions, and Self-Embodiment of Perfection!
+        this.raidBossSpecialTimer = 148;
+        const aliveMinions = this.raidMinions.filter((m) => m.hp > 0).length;
+        const roll = Math.random();
+        if (boss.hp < boss.maxHpCurrent * 0.65 && !this.activeDomain && boss.cdDomain <= 0 && roll < 0.34) {
+          this.castDomain(boss, target);
+          this.raidBossSpecialTimer = 210;
+        } else if (roll < 0.54 && aliveMinions < 4) {
+          this.castSummon(boss, target);
+        } else if (roll < 0.78) {
+          this.fireSkill2(boss, target);
+        } else {
+          boss.facing = target.x >= boss.x ? 1 : -1;
+          boss.state = 'heavy';
+          boss.stateFrame = 0;
+          boss.attackHasHit = false;
+          this.fireSkill1(boss, target);
+        }
+      } else {
+        // Phase 3: Kenjaku (Pseudo-Geto) — gravity slam shockwaves & cursed spirit swarms!
+        this.raidBossSpecialTimer = 142;
+        if (boss.hp < boss.maxHpCurrent * 0.5 && boss.formLevel < 2) {
+          boss.formLevel = 2;
+          this.spawnImpactRing(boss.x, boss.y - 36, '#ef4444', 78);
+          this.setCallout('KENJAKU UNLEASHED', 'WOMB PROFUSION', 'crimson', 56);
+          sound.koGong();
+        }
+        if (Math.random() < 0.52) {
+          const tx = clamp(target.x, STAGE_LEFT + 32, STAGE_RIGHT - 32);
+          this.projectiles.push({
+            id: this.nextId++,
+            owner: 1,
+            fighterId: 'kenjaku',
+            kind: 'gravityCrush',
+            x: tx,
+            y: GROUND_Y - 18,
+            originX: tx,
+            originY: GROUND_Y,
+            vx: 0,
+            vy: 0,
+            w: 128,
+            h: 64,
+            damage: 94,
+            chipDamage: 24,
+            knockbackX: boss.facing * 2.5,
+            knockbackY: 8.0,
+            hitstun: 36,
+            delayFrames: 18,
+            life: 36,
+            maxLife: 36,
+            color: '#7e22ce',
+            brightColor: '#e9d5ff',
+            hasHit: false,
+            frame: 0,
+          });
+          this.spawnImpactRing(tx, GROUND_Y - 8, '#a855f7', 58);
+          sound.hit('heavy');
+        } else {
+          this.projectiles.push({
+            id: this.nextId++,
+            owner: 1,
+            fighterId: 'kenjaku',
+            kind: 'cursedSwarm',
+            x: boss.x + boss.facing * 30,
+            y: GROUND_Y - 22,
+            originX: boss.x,
+            originY: GROUND_Y - 22,
+            vx: boss.facing * 8.6,
+            vy: 0,
+            w: 68,
+            h: 44,
+            damage: 86,
+            chipDamage: 20,
+            knockbackX: boss.facing * 7.5,
+            knockbackY: -3.2,
+            hitstun: 24,
+            life: 52,
+            maxLife: 52,
+            color: '#3b0764',
+            brightColor: '#c084fc',
+            hasHit: false,
+            frame: 0,
+          });
+          sound.special();
+        }
+      }
+      return;
+    }
 
     if (this.raidId === 'arising_igris') {
       // Phase 2: Blood-Red Commander Igris fast dash slashes & crimson crescent waves!
@@ -9703,6 +11582,108 @@ export class FightingGameEngine {
       return;
     }
 
+    if (this.raidId === 'shibuya_incident') {
+      // Phase 2: Mahito + 2 starter transfigured human minions!
+      boss.config = getFighterConfig('yuji');
+      boss.baseConfig = boss.config;
+      boss.visualVariant = 'mahito_boss';
+      boss.x = 342;
+      boss.y = GROUND_Y;
+      boss.facing = -1;
+      boss.formLevel = 1;
+      boss.maxHpCurrent = 3000 + (partySize - 1) * 1250;
+      boss.hp = boss.maxHpCurrent;
+      boss.displayHp = boss.maxHpCurrent;
+      boss.state = 'transform';
+      boss.stateFrame = 0;
+      boss.invulnFrames = 65;
+      boss.stunFrames = 0;
+      boss.domainStunnedFrames = 0;
+      boss.groundStunFrames = 0;
+      boss.cdDomain = 180;
+      this.raidMinions = [0, 1].map((i) => ({
+        id: this.nextId++,
+        kind: 'mahito_minion',
+        name: 'TRANSFIGURED',
+        x: 290 + i * 90,
+        y: GROUND_Y,
+        vx: 0,
+        facing: -1,
+        hp: 260,
+        maxHp: 260,
+        state: 'idle',
+        stateFrame: i * 10,
+        flashFrames: 0,
+        attackCd: 42 + i * 24,
+      }));
+      this.triggerCutIn(boss, 'MAHITO · IDLE TRANSFIGURATION', 'PHASE 2 · BLADE-ARM DASHES & MINIONS', '#c084fc', () => {
+        this.screenFlashAlpha = 0.72;
+        this.screenFlashColor = '#f5d0fe';
+        this.spawnImpactRing(boss.x, boss.y - 38, '#c084fc', 86);
+        this.spawnSparks(boss.x, boss.y - 38, '#f5d0fe', '#4c1d95', 32);
+        this.triggerShake(9, 26);
+        this.setCallout('PHASE 2 · MAHITO', 'DEFEAT MAHITO TO FACE KENJAKU', 'gold', 88);
+        sound.koGong();
+        this.pushHud(true);
+      });
+      return;
+    }
+
+    if (this.raidId === 'final_valley') {
+      boss.config = getFighterConfig('madara');
+      boss.baseConfig = boss.config;
+      boss.visualVariant = 'susanoo_kurama';
+      boss.x = 344;
+      boss.y = GROUND_Y;
+      boss.facing = -1;
+      boss.formLevel = 2;
+      boss.maxHpCurrent = 3800 + (partySize - 1) * 1600;
+      boss.hp = boss.maxHpCurrent;
+      boss.displayHp = boss.maxHpCurrent;
+      boss.state = 'transform';
+      boss.stateFrame = 0;
+      boss.invulnFrames = 68;
+      this.triggerCutIn(boss, 'SUSANOO-CLOAKED KURAMA', 'FINAL PHASE 2 · THE FINAL VALLEY', '#a855f7', () => {
+        this.screenFlashAlpha = 0.78;
+        this.screenFlashColor = '#e9d5ff';
+        this.spawnImpactRing(boss.x, boss.y - 38, '#7e22ce', 98);
+        this.spawnSparks(boss.x, boss.y - 38, '#f5d0fe', '#4c1d95', 34);
+        this.triggerShake(11, 28);
+        this.setCallout('PHASE 2 · SUSANOO KURAMA', 'CLAIM THE SIX PATHS SEAL TOKEN', 'gold', 90);
+        sound.koGong();
+        this.pushHud(true);
+      });
+      return;
+    }
+
+    if (this.raidId === 'rabbit_goddess') {
+      boss.config = getFighterConfig('kaguya');
+      boss.baseConfig = boss.config;
+      boss.visualVariant = 'kaguya_boss';
+      boss.x = 344;
+      boss.y = GROUND_Y;
+      boss.facing = -1;
+      boss.formLevel = 1;
+      boss.maxHpCurrent = 3400 + (partySize - 1) * 1400;
+      boss.hp = boss.maxHpCurrent;
+      boss.displayHp = boss.maxHpCurrent;
+      boss.state = 'transform';
+      boss.stateFrame = 0;
+      boss.invulnFrames = 68;
+      this.dimensionMode = 'ice';
+      this.dimensionTimer = 280;
+      this.triggerCutIn(boss, 'KAGUYA OTSUTSUKI', 'PHASE 2 · AMENOMINAKA DIMENSIONS', '#f43f5e', () => {
+        this.screenFlashAlpha = 0.76;
+        this.screenFlashColor = '#fee2e2';
+        this.spawnImpactRing(boss.x, boss.y - 38, '#ef4444', 94);
+        this.triggerShake(10, 26);
+        this.setCallout('PHASE 2 · KAGUYA', 'SURVIVE ICE & LAVA WORLDS', 'gold', 90);
+        sound.koGong();
+        this.pushHud(true);
+      });
+      return;
+    }
+
     // Default: Taming Mahoraga
     boss.config = MAHORAGA_CONFIG;
     boss.baseConfig = MAHORAGA_CONFIG;
@@ -9726,6 +11707,88 @@ export class FightingGameEngine {
       this.spawnSparks(boss.x, boss.y - 38, '#fde047', '#ffffff', 32);
       this.triggerShake(9, 26);
       this.setCallout('PHASE 2 · MAHORAGA', 'DEFEAT THE DIVINE GENERAL', 'gold', 88);
+      sound.koGong();
+      this.pushHud(true);
+    });
+  }
+
+  private triggerRaidPhase3() {
+    this.raidPhase = 3;
+    this.raidBossSpecialTimer = 135;
+    this.raidMinions = [];
+    this.projectiles = [];
+    this.activeSequence = null;
+    this.activeDomain = null;
+    const boss = this.fighters[1];
+    const partySize = 1 + this.raidAllies.length;
+
+    const healPlayer = (f: FighterRuntime) => {
+      if (f.hp > 0) {
+        const rally = Math.round(f.maxHpCurrent * 0.25);
+        f.hp = Math.min(f.maxHpCurrent, f.hp + rally);
+        f.displayHp = Math.max(f.displayHp, f.hp);
+        this.spawnDamagePopup(f.x, f.y - 52, `+${rally}`, '#4ade80', false);
+      }
+    };
+    healPlayer(this.fighters[0]);
+    for (const a of this.raidAllies) healPlayer(a.fighter);
+
+    if (this.raidId === 'rabbit_goddess') {
+      boss.config = getFighterConfig('kaguya');
+      boss.baseConfig = boss.config;
+      boss.visualVariant = 'rabbit_beast';
+      boss.x = 348;
+      boss.y = GROUND_Y;
+      boss.facing = -1;
+      boss.formLevel = 2;
+      boss.maxHpCurrent = 4200 + (partySize - 1) * 1700;
+      boss.hp = boss.maxHpCurrent;
+      boss.displayHp = boss.maxHpCurrent;
+      boss.state = 'transform';
+      boss.stateFrame = 0;
+      boss.invulnFrames = 75;
+      boss.stunFrames = 0;
+      boss.domainStunnedFrames = 0;
+      boss.groundStunFrames = 0;
+      this.dimensionMode = 'tsukuyomi';
+      this.dimensionTimer = 320;
+      this.triggerCutIn(boss, 'RABBIT TAILED BEAST', 'FINAL PHASE 3 · EXPANSIVE TRUTH-SEEKING ORB', '#dc2626', () => {
+        this.screenFlashAlpha = 0.82;
+        this.screenFlashColor = '#fecaca';
+        this.spawnImpactRing(boss.x, boss.y - 38, '#991b1b', 108);
+        this.triggerShake(13, 32);
+        this.setCallout('PHASE 3 · RABBIT BEAST', 'DEFEAT HER TO UNLOCK KAGUYA!', 'gold', 92);
+        sound.koGong();
+        this.pushHud(true);
+      });
+      return;
+    }
+
+    boss.config = getFighterConfig('kenjaku');
+    boss.baseConfig = boss.config;
+    boss.visualVariant = undefined;
+    boss.x = 344;
+    boss.y = GROUND_Y;
+    boss.facing = -1;
+    boss.formLevel = 1;
+    boss.maxHpCurrent = 3600 + (partySize - 1) * 1500;
+    boss.hp = boss.maxHpCurrent;
+    boss.displayHp = boss.maxHpCurrent;
+    boss.state = 'transform';
+    boss.stateFrame = 0;
+    boss.invulnFrames = 70;
+    boss.stunFrames = 0;
+    boss.domainStunnedFrames = 0;
+    boss.groundStunFrames = 0;
+
+    this.triggerCutIn(boss, 'KENJAKU · PSEUDO-GETO', 'FINAL PHASE 3 · THE SHIBUYA INCIDENT', '#a855f7', () => {
+      this.screenFlashAlpha = 0.78;
+      this.screenFlashColor = '#e9d5ff';
+      this.spawnImpactRing(boss.x, boss.y - 38, '#a855f7', 96);
+      this.spawnImpactRing(boss.x, boss.y - 38, '#991b1b', 64);
+      this.spawnSparks(boss.x, boss.y - 38, '#e9d5ff', '#991b1b', 36);
+      this.triggerShake(11, 30);
+      this.setCallout('PHASE 3 · KENJAKU', 'DEFEAT KENJAKU TO UNLOCK HIM!', 'gold', 92);
       sound.koGong();
       this.pushHud(true);
     });
@@ -9809,19 +11872,24 @@ export class FightingGameEngine {
     }
 
     if (hbA) {
-      if (this.mode === 'RAID' && this.raidId === 'arising_igris' && this.raidPhase === 1) {
+      let hitMinion = false;
+      if (this.mode === 'RAID' && this.raidMinions.length > 0) {
         for (const m of this.raidMinions) {
-          if (m.hp > 0 && rectsOverlap(hbA.x, hbA.y, hbA.w, hbA.h, m.x - 16, m.y - 50, 32, 50)) {
+          const mw = m.isBoss ? 22 : 16;
+          const mh = m.isBoss ? 60 : 50;
+          if (m.hp > 0 && rectsOverlap(hbA.x, hbA.y, hbA.w, hbA.h, m.x - mw, m.y - mh, mw * 2, mh)) {
             this.damageRaidMinion(m, hbA.data.damage * this.getDamageMult(a), a.facing, a);
             a.attackHasHit = true;
+            hitMinion = true;
             break;
           }
         }
-      } else {
+      }
+      if (!hitMinion && !this.isMinionsOnlyPhase()) {
         this.tryHit(a, b, hbA);
       }
     }
-    if (hbB && !(this.mode === 'RAID' && this.raidId === 'arising_igris' && this.raidPhase === 1)) {
+    if (hbB && !this.isMinionsOnlyPhase()) {
       this.tryHit(b, a, hbB);
     }
   }
@@ -10080,9 +12148,133 @@ export class FightingGameEngine {
     sound.hit(data.isHeavy ? 'heavy' : 'light');
   }
 
+  private isBeamClashEligible(p: Projectile): boolean {
+    return (
+      p.kind === 'beam' ||
+      p.kind === 'maximumUzumaki' ||
+      p.kind === 'miniUzumaki' ||
+      p.kind === 'miniBijuuBomb' ||
+      p.kind === 'juubiLightningBeam' ||
+      p.kind === 'expansiveTso' ||
+      p.kind === 'getsuga' ||
+      p.kind === 'slashWave' ||
+      p.kind === 'kiVolley' ||
+      p.kind === 'brolyOrbBurst' ||
+      p.kind === 'vacuumFists' ||
+      p.kind === 'mahitoBodyRepel' ||
+      p.kind === 'cursedSwarm' ||
+      p.kind === 'seriousShockCone' ||
+      p.kind === 'waterDragon' ||
+      p.kind === 'flameDragon' ||
+      p.kind === 'cruelSun' ||
+      p.kind === 'planetaryRasengan' ||
+      p.kind === 'igrisCrimsonSlash' ||
+      p.kind === 'susanooPurpleSlash' ||
+      p.kind === 'jogoFireBlast' ||
+      p.kind === 'fluxDragon'
+    );
+  }
+
+  private getBeamClashLabel(p: Projectile): string {
+    switch (p.kind) {
+      case 'maximumUzumaki':
+        return 'MAXIMUM: UZUMAKI';
+      case 'miniUzumaki':
+        return 'MINI UZUMAKI';
+      case 'miniBijuuBomb':
+        return 'TAILED BEAST BOMB';
+      case 'juubiLightningBeam':
+        return 'LIGHTNING BEAM';
+      case 'expansiveTso':
+        return 'EXPANSIVE TSO';
+      case 'getsuga':
+        return 'GETSUGA TENSHŌ';
+      case 'vacuumFists':
+        return 'EIGHTY GODS FISTS';
+      case 'susanooPurpleSlash':
+        return 'SUSANOO SLASH';
+      case 'cruelSun':
+        return 'CRUEL SUN';
+      case 'planetaryRasengan':
+        return 'PLANETARY RASENGAN';
+      case 'seriousShockCone':
+        return 'SERIOUS PUNCH';
+      case 'brolyOrbBurst':
+        return 'GIGANTIC METEOR';
+      default:
+        if (p.fighterId === 'goku') return 'KAMEHAMEHA';
+        if (p.fighterId === 'gojo') return 'HOLLOW PURPLE';
+        if (p.fighterId === 'aizen') return 'HOLLOW CERO';
+        if (p.fighterId === 'vegeta') return 'FINAL FLASH';
+        return p.kind.toUpperCase();
+    }
+  }
+
   private updateProjectiles() {
+    // Detect opposing clash-eligible energy beams/projectiles colliding mid-air!
+    if (!this.beamClash && this.phase === 'FIGHT' && this.projectiles.length >= 2) {
+      for (let a = 0; a < this.projectiles.length; a++) {
+        const pa = this.projectiles[a];
+        if ((pa.delayFrames ?? 0) > 0 || !this.isBeamClashEligible(pa)) continue;
+        for (let b = a + 1; b < this.projectiles.length; b++) {
+          const pb = this.projectiles[b];
+          if (pb.owner === pa.owner || (pb.delayFrames ?? 0) > 0 || !this.isBeamClashEligible(pb)) continue;
+          const pad = 16;
+          if (
+            rectsOverlap(
+              pa.x - pa.w / 2 - pad,
+              pa.y - pa.h / 2 - pad,
+              pa.w + pad * 2,
+              pa.h + pad * 2,
+              pb.x - pb.w / 2 - pad,
+              pb.y - pb.h / 2 - pad,
+              pb.w + pad * 2,
+              pb.h + pad * 2
+            )
+          ) {
+            const p1Beam = pa.owner === 0 ? pa : pb;
+            const p2Beam = pa.owner === 1 ? pa : pb;
+            const midX = (pa.x + pb.x) * 0.5;
+            const midY = (pa.y + pb.y) * 0.5;
+            this.projectiles = this.projectiles.filter((pr) => pr !== pa && pr !== pb);
+            this.beamClash = {
+              phase: 'CLASH',
+              timer: 240, // 4 seconds
+              resolveTimer: 0,
+              p1BeamName: this.getBeamClashLabel(p1Beam),
+              p2BeamName: this.getBeamClashLabel(p2Beam),
+              p1Color: p1Beam.color,
+              p1Bright: p1Beam.brightColor,
+              p2Color: p2Beam.color,
+              p2Bright: p2Beam.brightColor,
+              meter: 50,
+              p1Taps: 0,
+              p2Taps: 0,
+              collisionX: midX,
+              collisionY: midY,
+              winner: null,
+              aiTapTimer: 12,
+            };
+            this.screenFlashAlpha = 0.68;
+            this.screenFlashColor = '#fef08a';
+            this.triggerShake(10, 22);
+            this.spawnImpactRing(midX, midY, '#ffffff', 72);
+            this.spawnSparks(midX, midY, p1Beam.brightColor, p2Beam.brightColor, 26);
+            this.setCallout('CLASH!', 'MASH TO OVERPOWER!', 'gold', 48);
+            sound.koGong();
+            this.pushHud(true);
+            return;
+          }
+        }
+      }
+    }
+
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
+      if (p.delayFrames && p.delayFrames > 0) {
+        p.delayFrames--;
+        continue;
+      }
       p.frame++;
       p.life--;
 
@@ -10381,14 +12573,24 @@ export class FightingGameEngine {
         p.kind === 'consecFists' ||
         p.kind === 'cruelSun' ||
         p.kind === 'kuramaRoar' ||
-        p.kind === 'planetaryRasengan';
+        p.kind === 'planetaryRasengan' ||
+        p.kind === 'gravityCrush' ||
+        p.kind === 'maximumUzumaki' ||
+        p.kind === 'barrierShatter' ||
+        p.kind === 'hanamiRoots' ||
+        p.kind === 'centipedeTrap' ||
+        p.kind === 'juubiLightningBeam' ||
+        p.kind === 'iceWorldPrison' ||
+        p.kind === 'lavaWorldEruption' ||
+        p.kind === 'kaguyaGravityCrush' ||
+        p.kind === 'godTreeRoots' ||
+        p.kind === 'expansiveTso';
 
-      // Player projectiles damage Castle Knights during Arising Igris Phase 1!
+      // Player projectiles damage raid minions/bosses (Castle Knights, Jogo, Hanami, Mahito minions)!
       if (
         p.owner === 0 &&
         this.mode === 'RAID' &&
-        this.raidId === 'arising_igris' &&
-        this.raidPhase === 1 &&
+        this.raidMinions.length > 0 &&
         !p.hasHit &&
         isDelayedReady
       ) {
@@ -10396,7 +12598,9 @@ export class FightingGameEngine {
         const py = p.y - p.h / 2;
         let hitKnight = false;
         for (const m of this.raidMinions) {
-          if (m.hp > 0 && rectsOverlap(px, py, p.w, p.h, m.x - 16, m.y - 50, 32, 50)) {
+          const mw = m.isBoss ? 22 : 16;
+          const mh = m.isBoss ? 60 : 50;
+          if (m.hp > 0 && rectsOverlap(px, py, p.w, p.h, m.x - mw, m.y - mh, mw * 2, mh)) {
             this.damageRaidMinion(m, p.multiHit ? p.damage * 0.45 : p.damage, Math.sign(p.vx) >= 0 ? 1 : -1, this.fighters[0]);
             hitKnight = true;
           }
@@ -10469,7 +12673,14 @@ export class FightingGameEngine {
                 p.kind === 'adaptCharge' ||
                 (Boolean(p.multiHit) && p.life < 16),
             };
-            const wasBlocked = opp.state === 'block';
+            const wasBlocked = opp.state === 'block' && !p.guardBreak;
+            if (p.guardBreak && opp.state === 'block') {
+              opp.guardHp = 0;
+              opp.guardBrokenFrames = Math.max(opp.guardBrokenFrames, 54);
+              opp.state = 'hitstun';
+              this.setStatus(opp, 'GUARD BREAK!', '#f43f5e', 44);
+              this.spawnImpactRing(opp.x, opp.y - 28, '#f43f5e', 54);
+            }
             const prevHp = opp.hp;
             this.applyHitResult(atk, opp, data, wasBlocked, opp.x, opp.y - 26);
             // Fire Yuji's Black Flash callout only when the strike actually connects unblocked!
@@ -10479,7 +12690,7 @@ export class FightingGameEngine {
               this.screenFlashAlpha = 0.5;
               this.screenFlashColor = '#ef4444';
             }
-            // Amaterasu, Flame Dragon, Cruel Sun, Lightning Palm status effects!
+            // Amaterasu, Flame Dragon, Cruel Sun, Lightning Palm, Shibuya/Kenjaku status effects!
             if (p.kind === 'blackFlames' && !wasBlocked && opp.hp < prevHp) {
               opp.burnFrames = Math.max(opp.burnFrames, 150);
               opp.burnOwner = p.owner;
@@ -10490,6 +12701,47 @@ export class FightingGameEngine {
             } else if (p.kind === 'lightningPalm' && !wasBlocked && opp.hp < prevHp) {
               opp.groundStunFrames = Math.max(opp.groundStunFrames, 42);
               this.setStatus(opp, 'SHOCKED!', '#38bdf8', 42);
+            } else if (p.kind === 'centipedeTrap' && !wasBlocked && opp.hp < prevHp) {
+              opp.groundStunFrames = Math.max(opp.groundStunFrames, 42);
+              this.setStatus(opp, 'TRAPPED!', '#d8b4fe', 42);
+            } else if (p.kind === 'hanamiRoots' && !wasBlocked && opp.hp < prevHp) {
+              opp.groundStunFrames = Math.max(opp.groundStunFrames, 48);
+              this.setStatus(opp, 'ROOTED!', '#4ade80', 48);
+            } else if (p.kind === 'gravityCrush' && !wasBlocked && opp.hp < prevHp) {
+              opp.groundStunFrames = Math.max(opp.groundStunFrames, 46);
+              opp.y = GROUND_Y;
+              opp.vy = 0;
+              this.setStatus(opp, 'GRAVITY SLAM!', '#c084fc', 46);
+            } else if (p.kind === 'mahitoBodyRepel' && !wasBlocked && opp.hp < prevHp) {
+              opp.groundStunFrames = Math.max(opp.groundStunFrames, 28);
+              this.setStatus(opp, 'SOUL SHOCK!', '#f5d0fe', 32);
+            } else if (p.kind === 'ashBone' && opp.hp < prevHp) {
+              opp.burnFrames = Math.max(opp.burnFrames, 120);
+              opp.burnOwner = p.owner;
+              this.setStatus(opp, 'ASH DECAY', '#cbd5e1', 42);
+            } else if (p.kind === 'byakuganPulse' && !wasBlocked && opp.hp < prevHp) {
+              opp.groundStunFrames = Math.max(opp.groundStunFrames, 36);
+              this.setStatus(opp, 'CHAKRA STUN!', '#e9d5ff', 36);
+            } else if (p.kind === 'iceWorldPrison' && !wasBlocked && opp.hp < prevHp) {
+              opp.groundStunFrames = Math.max(opp.groundStunFrames, 120);
+              this.setStatus(opp, 'FROZEN!', '#7dd3fc', 64);
+            } else if (p.kind === 'lavaWorldEruption' && !wasBlocked && opp.hp < prevHp) {
+              opp.burnFrames = Math.max(opp.burnFrames, 120);
+              opp.burnOwner = p.owner;
+              this.setStatus(opp, 'SCORCHED!', '#fb923c', 48);
+            } else if (p.kind === 'kaguyaGravityCrush' && !wasBlocked && opp.hp < prevHp) {
+              opp.groundStunFrames = Math.max(opp.groundStunFrames, 44);
+              opp.y = GROUND_Y;
+              opp.vy = 0;
+              this.setStatus(opp, 'PINNED!', '#f43f5e', 44);
+            } else if (p.kind === 'godTreeRoots' && !wasBlocked && opp.hp < prevHp) {
+              const drain = 120;
+              atk.hp = Math.min(atk.maxHpCurrent, atk.hp + drain);
+              this.spawnDamagePopup(atk.x, atk.y - 54, `+${drain}`, '#4ade80', false);
+              this.setStatus(opp, 'DRAINED!', '#c084fc', 42);
+            } else if (p.kind === 'expansiveTso' && opp.hp < prevHp) {
+              this.triggerShake(12, 26);
+              this.spawnImpactRing(opp.x, opp.y - 32, '#ef4444', 110);
             }
             if (!p.multiHit && !isPersistent) {
               this.projectiles.splice(i, 1);
@@ -10634,14 +12886,21 @@ export class FightingGameEngine {
       const raidCleared = winner === 0;
       const raidCfg = RAIDS[this.raidId];
       const hostFighterId = this.fighters[0].config.id;
+      const hostCfg = getFighterConfig(hostFighterId);
+      const seriesOk = !raidCfg.requiredSeries || hostCfg.series === raidCfg.requiredSeries;
       const unlockedReward =
-        raidCleared && hostFighterId === raidCfg.requiredFighter ? raidCfg.rewardId : null;
+        raidCleared && raidCfg.requiredFighter && raidCfg.rewardId && hostFighterId === raidCfg.requiredFighter
+          ? raidCfg.rewardId
+          : null;
+      const unlockedFighterId = raidCleared && seriesOk ? (raidCfg.unlockFighterId ?? null) : null;
+      const unlockedTitleId = raidCleared && seriesOk ? (raidCfg.unlockTitleId ?? null) : null;
       this.matchWinner = winner;
       this.matchEndEmitted = true;
       this.paused = true;
       const coinsEarned = raidCleared ? FIXED_PAYOUTS.raid.win : FIXED_PAYOUTS.raid.loss;
+      const bossFailName = (raidCfg.phase3Title ?? raidCfg.phase2Title).toUpperCase();
       this.onMatchEnd(winner, {
-        winnerName: raidCleared ? 'RAID CLEARED' : `${raidCfg.phase2Title.toUpperCase()} PREVAILED`,
+        winnerName: raidCleared ? 'RAID CLEARED' : `${bossFailName} PREVAILED`,
         p1MaxCombo: this.fighters[0].maxComboMatch,
         p2MaxCombo: this.fighters[1].maxComboMatch,
         p1Damage: this.fighters[0].damageDealtMatch,
@@ -10655,6 +12914,10 @@ export class FightingGameEngine {
         usedSukuna: hostFighterId === 'sukuna',
         usedFighterId: hostFighterId,
         unlockedReward,
+        unlockedFighterId,
+        unlockedTitleId,
+        rewardTokenId: raidCleared && seriesOk ? (raidCfg.rewardTokenId ?? null) : null,
+        rewardTokenQty: raidCleared && seriesOk ? (raidCfg.rewardTokenQty ?? 0) : 0,
       });
       this.pushHud(true);
       return;
@@ -10849,6 +13112,30 @@ export class FightingGameEngine {
       ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
     }
 
+    // Amenominaka dimension overlays (Ice World / Lava World / Infinite Tsukuyomi)!
+    if (this.dimensionMode !== 'none') {
+      ctx.save();
+      if (this.dimensionMode === 'ice') {
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.24)';
+        ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+        ctx.fillStyle = 'rgba(224, 242, 254, 0.55)';
+        ctx.fillRect(0, GROUND_Y - 2, LOGICAL_WIDTH, LOGICAL_HEIGHT - GROUND_Y + 4);
+      } else if (this.dimensionMode === 'lava') {
+        ctx.fillStyle = 'rgba(220, 38, 38, 0.26)';
+        ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+        ctx.fillStyle = 'rgba(249, 115, 22, 0.5)';
+        ctx.fillRect(0, GROUND_Y - 2, LOGICAL_WIDTH, LOGICAL_HEIGHT - GROUND_Y + 4);
+      } else if (this.dimensionMode === 'tsukuyomi') {
+        ctx.fillStyle = 'rgba(127, 29, 29, 0.36)';
+        ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.42)';
+        ctx.beginPath();
+        ctx.arc(LOGICAL_WIDTH / 2, 62, 34, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
     if (this.phase === 'CUTIN') {
       ctx.fillStyle = 'rgba(8, 4, 14, 0.72)';
       ctx.fillRect(-16, -16, LOGICAL_WIDTH + 32, LOGICAL_HEIGHT + 32);
@@ -10883,14 +13170,110 @@ export class FightingGameEngine {
       ctx.fillStyle = '#e0f2fe';
       ctx.fillText(ally.name.slice(0, 8), ax, ay - 4);
     }
-    // Render Castle Knight raid minions in Arising Igris Phase 1
+    // Render Castle Knights / Jogo / Hanami / Mahito Transfigured Minions
     for (const m of this.raidMinions) {
-      drawCastleKnight(ctx, m, this.stage.shadowColor);
+      if (m.kind === 'jogo' || m.kind === 'hanami' || m.kind === 'mahito_minion' || m.kind === 'white_zetsu') {
+        drawShibuyaEntity(ctx, m, this.stage.shadowColor);
+      } else {
+        drawCastleKnight(ctx, m, this.stage.shadowColor);
+      }
     }
-    if (!(this.mode === 'RAID' && this.raidId === 'arising_igris' && this.raidPhase === 1)) {
+
+    // Active Beam Clash glowing tug-of-war energy beams & center collision sphere!
+    if (this.beamClash) {
+      const bc = this.beamClash;
+      const fx0 = f0.x + f0.facing * 18;
+      const fy0 = f0.y - 32;
+      const fx1 = f1.x + f1.facing * 18;
+      const fy1 = f1.y - 32;
+      const cx = bc.collisionX;
+      const cy = bc.collisionY;
+      const pulse = 1 + Math.sin(this.globalFrame * 0.65) * 0.16;
+
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      if (bc.phase === 'CLASH') {
+        // P1 beam
+        ctx.strokeStyle = bc.p1Color;
+        ctx.lineWidth = 22 * pulse;
+        ctx.beginPath();
+        ctx.moveTo(fx0, fy0);
+        ctx.lineTo(cx, cy);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 8 * pulse;
+        ctx.stroke();
+
+        // P2 beam
+        ctx.strokeStyle = bc.p2Color;
+        ctx.lineWidth = 22 * pulse;
+        ctx.beginPath();
+        ctx.moveTo(fx1, fy1);
+        ctx.lineTo(cx, cy);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 8 * pulse;
+        ctx.stroke();
+
+        // Center collision sphere
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 19 * pulse, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = bc.meter >= 50 ? bc.p1Bright : bc.p2Bright;
+        ctx.lineWidth = 5;
+        ctx.stroke();
+      } else {
+        // Combined mega-beam blasting loser!
+        const winF = this.fighters[bc.winner ?? 0];
+        const loseF = this.fighters[(bc.winner ?? 0) === 0 ? 1 : 0];
+        const winColor = (bc.winner ?? 0) === 0 ? bc.p1Color : bc.p2Color;
+        const winBright = (bc.winner ?? 0) === 0 ? bc.p1Bright : bc.p2Bright;
+        ctx.strokeStyle = winColor;
+        ctx.lineWidth = 42 * pulse;
+        ctx.beginPath();
+        ctx.moveTo(winF.x, winF.y - 32);
+        ctx.lineTo(loseF.x, loseF.y - 32);
+        ctx.stroke();
+        ctx.strokeStyle = winBright;
+        ctx.lineWidth = 24 * pulse;
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 10 * pulse;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    if (!this.isMinionsOnlyPhase()) {
       drawFighter(ctx, f1, this.stage.shadowColor);
     }
     drawFighter(ctx, f0, this.stage.shadowColor);
+
+    // Floating equippable Title badges (e.g. "SPECIAL GRADE") directly above fighters' heads!
+    const drawTitleBadge = (fr: FighterRuntime) => {
+      if (!fr.title || fr.hp <= 0 || fr.state === 'ko') return;
+      const tCfg = TITLES[fr.title];
+      if (!tCfg) return;
+      const tx = Math.round(fr.x);
+      const ty = Math.round(fr.y - fr.config.hurtboxH - (fr.formLevel >= 2 ? 22 : 17));
+      ctx.save();
+      ctx.font = 'bold 5px monospace';
+      const label = tCfg.label;
+      const w = Math.max(46, Math.round(ctx.measureText(label).width) + 8);
+      ctx.fillStyle = tCfg.bg;
+      ctx.fillRect(tx - Math.floor(w / 2), ty - 7, w, 9);
+      ctx.strokeStyle = tCfg.border;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(tx - Math.floor(w / 2) + 0.5, ty - 6.5, w - 1, 8);
+      ctx.fillStyle = tCfg.color;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, tx, ty - 2);
+      ctx.restore();
+    };
+    drawTitleBadge(f0);
+    if (!this.isMinionsOnlyPhase()) drawTitleBadge(f1);
+    for (const ally of this.raidAllies) drawTitleBadge(ally.fighter);
 
     if (this.activeDomain) {
       const dom = this.activeDomain;
@@ -11277,6 +13660,20 @@ export class FightingGameEngine {
 
   private renderProjectiles(ctx: CanvasRenderingContext2D) {
     for (const p of this.projectiles) {
+      if (p.delayFrames && p.delayFrames > 0) {
+        if (p.kind === 'jogoMeteor' || p.kind === 'hanamiRoots' || p.kind === 'gravityCrush') {
+          ctx.save();
+          const pulse = 0.45 + 0.35 * Math.sin(p.delayFrames * 0.6);
+          ctx.globalAlpha = pulse;
+          ctx.strokeStyle = p.brightColor;
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.ellipse(Math.round(p.x), GROUND_Y - 3, Math.round(p.w * 0.46), 7, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+        continue;
+      }
       ctx.save();
       const rx = Math.round(p.x);
       const ry = Math.round(p.y);
@@ -12600,7 +14997,7 @@ export class FightingGameEngine {
 
   private getFormBuffLabel(f: FighterRuntime): string {
     if (f.adaptBuffFrames > 0) return 'Armor -42%';
-    if (f.isKlmActive) return '+30% SPD · +35% DMG';
+    if (f.isKlmActive) return '+35% SPD · +45% DMG';
     if (f.isPlayingMahoraga) return 'G Swap Megumi';
     if (f.formLevel === 2) return f.config.form2.buffTag ?? '';
     if (f.formLevel === 1) return f.config.form1.buffTag ?? '';
@@ -12609,6 +15006,174 @@ export class FightingGameEngine {
 
   private buildAbilities(f: FighterRuntime): AbilityHudState[] {
     const cdMult = this.getCooldownMult(f);
+    // Kaguya Otsutsuki custom 3-form abilities (Base / Amenominaka / Rabbit Goddess)!
+    if (f.config.id === 'kaguya') {
+      if (f.formLevel >= 2) {
+        return [
+          { key: '1', name: 'God Tree Root Apocalypse', shortLabel: 'God Tree', roleLabel: 'DRAIN', cd: f.cdSkill1, maxCd: Math.round(240 * cdMult), ready: f.cdSkill1 <= 0, accent: '#a855f7', awakened: true },
+          { key: '2', name: 'Dimensional Bone Storm', shortLabel: 'Bone Storm', roleLabel: 'CROSS', cd: f.cdSkill2, maxCd: Math.round(215 * cdMult), ready: f.cdSkill2 <= 0, accent: '#e2e8f0', awakened: true },
+          { key: '3', name: 'Infinite Tsukuyomi', shortLabel: 'Tsukuyomi', roleLabel: 'STUN', cd: f.cdSummon, maxCd: Math.round(440 * cdMult), ready: f.cdSummon <= 0, accent: '#ef4444', awakened: true },
+          { key: '4', name: 'Expansive Truth-Seeking Orb', shortLabel: 'Expansive TSO', roleLabel: 'ULT', cd: f.cdDomain, maxCd: Math.round(450 * cdMult), ready: f.cdDomain <= 0, accent: '#f43f5e', awakened: true },
+        ];
+      }
+      if (f.formLevel === 1) {
+        return [
+          { key: '1', name: 'Eighty Gods Vacuum Attack', shortLabel: 'Vacuum Fists', roleLabel: 'BARRAGE', cd: f.cdSkill1, maxCd: Math.round(210 * cdMult), ready: f.cdSkill1 <= 0, accent: '#c084fc', awakened: true },
+          { key: '2', name: 'Ice World: Freezing Prison', shortLabel: 'Ice World', roleLabel: 'FREEZE', cd: f.cdSkill2, maxCd: Math.round(230 * cdMult), ready: f.cdSkill2 <= 0, accent: '#38bdf8', awakened: true },
+          { key: '3', name: 'Lava World: Magma Eruption', shortLabel: 'Lava World', roleLabel: 'BURN', cd: f.cdSummon, maxCd: Math.round(250 * cdMult), ready: f.cdSummon <= 0, accent: '#f97316', awakened: true },
+          { key: '4', name: 'Gravity Dimension Crush', shortLabel: 'Gravity Pin', roleLabel: 'ULT', cd: f.cdDomain, maxCd: Math.round(330 * cdMult), ready: f.cdDomain <= 0, accent: '#f43f5e', awakened: true },
+        ];
+      }
+      return [
+        { key: '1', name: 'All-Killing Ash Bones', shortLabel: 'Ash Bones', roleLabel: 'PIERCE', cd: f.cdSkill1, maxCd: Math.round(170 * cdMult), ready: f.cdSkill1 <= 0, accent: '#cbd5e1', awakened: false },
+        { key: '2', name: 'Byakugan Chakra Pulse', shortLabel: 'Byakugan', roleLabel: 'STUN', cd: f.cdSkill2, maxCd: Math.round(185 * cdMult), ready: f.cdSkill2 <= 0, accent: '#e9d5ff', awakened: false },
+        { key: '3', name: 'Hair Needle Barrage', shortLabel: 'Hair Needles', roleLabel: 'CONE', cd: f.cdSummon, maxCd: Math.round(190 * cdMult), ready: f.cdSummon <= 0, accent: '#f8fafc', awakened: false },
+        { key: '4', name: 'Yomotsu Hirasaka Portal', shortLabel: 'Portal Ambush', roleLabel: 'TP', cd: f.cdDomain, maxCd: Math.round(230 * cdMult), ready: f.cdDomain <= 0, accent: '#a855f7', awakened: false },
+      ];
+    }
+
+    // Kenjaku custom 3-form abilities (Base / Anti-Gravity System / Womb Profusion)!
+    if (f.config.id === 'kenjaku') {
+      if (f.formLevel >= 2) {
+        return [
+          {
+            key: '1',
+            name: 'Maximum: Uzumaki',
+            shortLabel: 'Uzumaki',
+            roleLabel: 'BEAM',
+            cd: f.cdSkill1,
+            maxCd: Math.round(295 * cdMult),
+            ready: f.cdSkill1 <= 0,
+            accent: '#ef4444',
+            awakened: true,
+          },
+          {
+            key: '2',
+            name: 'Mini Uzumaki Counter',
+            shortLabel: 'Mini Uzumaki',
+            roleLabel: 'BLAST',
+            cd: f.cdSkill2,
+            maxCd: Math.round(180 * cdMult),
+            ready: f.cdSkill2 <= 0,
+            accent: '#f87171',
+            awakened: true,
+          },
+          {
+            key: '3',
+            name: 'Womb Profusion',
+            shortLabel: 'Womb Domain',
+            roleLabel: 'DOMAIN',
+            cd: f.cdSummon,
+            maxCd: Math.round(460 * cdMult),
+            ready: f.cdSummon <= 0,
+            accent: '#991b1b',
+            awakened: true,
+          },
+          {
+            key: '4',
+            name: "Tengen's Barrier Shatter",
+            shortLabel: 'Barrier Shatter',
+            roleLabel: 'ULT',
+            cd: f.cdDomain,
+            maxCd: Math.round(420 * cdMult),
+            ready: f.cdDomain <= 0,
+            accent: '#fca5a5',
+            awakened: true,
+          },
+        ];
+      }
+      if (f.formLevel === 1) {
+        return [
+          {
+            key: '1',
+            name: 'Gravity Crush',
+            shortLabel: 'Gravity Crush',
+            roleLabel: 'SLAM',
+            cd: f.cdSkill1,
+            maxCd: Math.round(215 * cdMult),
+            ready: f.cdSkill1 <= 0,
+            accent: '#a855f7',
+            awakened: true,
+          },
+          {
+            key: '2',
+            name: 'Special Grade: Ganesha',
+            shortLabel: 'Ganesha',
+            roleLabel: 'PUSH',
+            cd: f.cdSkill2,
+            maxCd: Math.round(235 * cdMult),
+            ready: f.cdSkill2 <= 0,
+            accent: '#c084fc',
+            awakened: true,
+          },
+          {
+            key: '3',
+            name: 'Cursed Spirit Barrage',
+            shortLabel: 'Spirit Barrage',
+            roleLabel: 'RAPID',
+            cd: f.cdSummon,
+            maxCd: Math.round(205 * cdMult),
+            ready: f.cdSummon <= 0,
+            accent: '#7e22ce',
+            awakened: true,
+          },
+          {
+            key: '4',
+            name: 'Reverse Cursed Technique',
+            shortLabel: 'RCT Heal',
+            roleLabel: 'HEAL',
+            cd: f.cdDomain,
+            maxCd: Math.round(340 * cdMult),
+            ready: f.cdDomain <= 0,
+            accent: '#22d3ee',
+            awakened: true,
+          },
+        ];
+      }
+      return [
+        {
+          key: '1',
+          name: 'Cursed Spirit Swarm',
+          shortLabel: 'Spirit Swarm',
+          roleLabel: 'WAVE',
+          cd: f.cdSkill1,
+          maxCd: Math.round(185 * cdMult),
+          ready: f.cdSkill1 <= 0,
+          accent: '#a855f7',
+        },
+        {
+          key: '2',
+          name: 'Playful Cloud Strike',
+          shortLabel: 'Playful Cloud',
+          roleLabel: '3-HIT',
+          cd: f.cdSkill2,
+          maxCd: Math.round(175 * cdMult),
+          ready: f.cdSkill2 <= 0,
+          accent: '#dc2626',
+        },
+        {
+          key: '3',
+          name: 'Centipede Trap',
+          shortLabel: 'Centipede',
+          roleLabel: 'TRAP',
+          cd: f.cdSummon,
+          maxCd: Math.round(240 * cdMult),
+          ready: f.cdSummon <= 0,
+          accent: '#7e22ce',
+        },
+        {
+          key: '4',
+          name: 'Cursed Energy Reinforcement',
+          shortLabel: 'Palm Dash',
+          roleLabel: 'BREAK',
+          cd: f.cdDomain,
+          maxCd: Math.round(240 * cdMult),
+          ready: f.cdDomain <= 0,
+          accent: '#c084fc',
+        },
+      ];
+    }
+
     // Kurama Link Mode (LV 15 Naruto Form) replaces the 4 standard abilities!
     if (f.isKlmActive && f.config.id === 'naruto') {
       return [
@@ -12654,6 +15219,57 @@ export class FightingGameEngine {
           maxCd: Math.round(420 * cdMult),
           ready: f.cdDomain <= 0,
           accent: '#f97316',
+          awakened: true,
+        },
+      ];
+    }
+
+    if (f.visualVariant === 'mahito_boss') {
+      return [
+        {
+          key: '1',
+          name: 'Soul Multiplicity: Blade-Arm Flurry',
+          shortLabel: 'Blade Dash',
+          roleLabel: 'SKILL 1',
+          cd: f.cdSkill1,
+          maxCd: 125,
+          ready: f.cdSkill1 <= 0,
+          accent: '#e879f9',
+          awakened: true,
+        },
+        {
+          key: '2',
+          name: 'Body Repel',
+          shortLabel: 'Body Repel',
+          roleLabel: 'SKILL 2',
+          cd: f.cdSkill2,
+          maxCd: 155,
+          ready: f.cdSkill2 <= 0,
+          accent: '#c084fc',
+          awakened: true,
+        },
+        {
+          key: '3',
+          name: 'Idle Transfiguration',
+          shortLabel: 'Transfigure',
+          roleLabel: 'SUMMON',
+          cd: f.cdSummon,
+          maxCd: 280,
+          ready: f.cdSummon <= 0,
+          accent: '#a855f7',
+          active: this.raidMinions.some((m) => m.hp > 0),
+          awakened: true,
+        },
+        {
+          key: '4',
+          name: 'Self-Embodiment of Perfection',
+          shortLabel: 'Self-Embod.',
+          roleLabel: 'DOMAIN',
+          cd: f.cdDomain,
+          maxCd: 520,
+          ready: f.cdDomain <= 0,
+          accent: '#c084fc',
+          active: this.activeDomain?.owner === f.slot,
           awakened: true,
         },
       ];
@@ -12783,20 +15399,28 @@ export class FightingGameEngine {
   private buildHudSnapshot(): HudSnapshot {
     const f0 = this.fighters[0];
     const f1 = this.fighters[1];
-    const nextReady = (f0.formLevel === 0 && f0.awaken >= 50) || (f0.formLevel === 1 && f0.awaken >= 100);
+    const hasExtraForm0 = this.hasKlmFormAvailable(f0);
+    const nextReady =
+      (f0.formLevel === 0 && f0.awaken >= 50) ||
+      (f0.formLevel === 1 && f0.awaken >= 100) ||
+      (f0.formLevel === 2 && hasExtraForm0 && f0.awaken >= 100);
     const bypassLvl = this.mode === 'TRAINING';
+    const req1 = getForm1UnlockLevel(f0.config.id);
+    const req2 = getForm2UnlockLevel(f0.config.id);
     const formLockedLevel =
-      !bypassLvl && f0.formLevel === 0 && f0.level < FORM1_UNLOCK_LEVEL
-        ? FORM1_UNLOCK_LEVEL
-        : !bypassLvl && f0.formLevel === 1 && f0.level < FORM2_UNLOCK_LEVEL
-          ? FORM2_UNLOCK_LEVEL
+      !bypassLvl && f0.formLevel === 0 && f0.level < req1
+        ? req1
+        : !bypassLvl && f0.formLevel === 1 && f0.level < req2
+          ? req2
           : null;
     const nextName =
       f0.formLevel === 0
         ? f0.config.form1.shortLabel
         : f0.formLevel === 1
           ? f0.config.form2.shortLabel
-          : 'MAX';
+          : f0.formLevel === 2 && hasExtraForm0
+            ? 'KLM'
+            : 'MAX';
     const extraCfg = f0.extraAbility ? EXTRA_ABILITIES[f0.extraAbility] : null;
     const extraHud: AbilityHudState | null = extraCfg
       ? {
@@ -12831,6 +15455,10 @@ export class FightingGameEngine {
           list.push({ label: 'SHADOW DRAIN', color: '#e9d5ff', bg: 'rgba(46,16,101,0.92)' });
         } else if (this.activeDomain.kind === 'benevolent_shrine') {
           list.push({ label: 'ANTI-HEAL', color: '#fde68a', bg: 'rgba(120,53,15,0.88)' });
+        } else if (this.activeDomain.kind === 'womb_profusion') {
+          list.push({ label: 'GRAVITY CRUSH', color: '#fecdd3', bg: 'rgba(136,19,55,0.92)' });
+        } else if (this.activeDomain.kind === 'self_embodiment') {
+          list.push({ label: 'SOUL LOCKED', color: '#f5d0fe', bg: 'rgba(88,28,135,0.92)' });
         }
       }
       if (f.counterFrames > 0) {
@@ -12868,6 +15496,7 @@ export class FightingGameEngine {
         comboDamage: f0.comboDamage,
         guardPct: Math.round(f0.guardHp),
         level: f0.level,
+        title: f0.title ?? null,
         formLockedLevel,
         statusBadges: buildBadges(f0),
         accent: f0.isKlmActive ? '#facc15' : f0.config.palette.accent,
@@ -12876,6 +15505,7 @@ export class FightingGameEngine {
         isMahoragaSwapReady: false,
         isPlayingMahoraga: false,
         isKlmActive: Boolean(f0.isKlmActive),
+        hasExtraForm: hasExtraForm0,
         abilities: this.buildAbilities(f0),
         extra: extraHud,
       },
@@ -12895,6 +15525,7 @@ export class FightingGameEngine {
         comboDamage: f1.comboDamage,
         guardPct: Math.round(f1.guardHp),
         level: f1.level,
+        title: f1.title ?? null,
         visualVariant: f1.visualVariant,
         statusBadges: buildBadges(f1),
         accent: f1.config.palette.accent,
@@ -12920,6 +15551,28 @@ export class FightingGameEngine {
       callout: this.callout,
       cutIn: this.cutIn,
       domainClash: this.buildDomainClashHud(),
+      beamClash: this.beamClash
+        ? {
+            phase: this.beamClash.phase,
+            p1Id: this.fighters[0].config.id,
+            p1Name: this.fighters[0].config.name,
+            p1BeamName: this.beamClash.p1BeamName,
+            p1Color: this.beamClash.p1Color,
+            p1Bright: this.beamClash.p1Bright,
+            p1Taps: this.beamClash.p1Taps,
+            p2Id: this.fighters[1].config.id,
+            p2Name: this.fighters[1].config.name,
+            p2BeamName: this.beamClash.p2BeamName,
+            p2Color: this.beamClash.p2Color,
+            p2Bright: this.beamClash.p2Bright,
+            p2Taps: this.beamClash.p2Taps,
+            meter: this.beamClash.meter,
+            remainingSec: Math.max(0, Number((this.beamClash.timer / 60).toFixed(1))),
+            collisionX: this.beamClash.collisionX,
+            collisionY: this.beamClash.collisionY,
+            winner: this.beamClash.winner,
+          }
+        : null,
       matchWinner: this.matchWinner,
       isTraining: this.mode === 'TRAINING',
       dummyBehavior: this.mode === 'TRAINING' ? this.trainingConfig.dummyBehavior : undefined,
@@ -12945,6 +15598,30 @@ export class FightingGameEngine {
   }
 
   private getRaidBossDisplayName(): string {
+    if (this.raidId === 'final_valley') {
+      return this.raidPhase === 1 ? 'P1: TEN-TAILS MADARA' : 'P2: SUSANOO-CLOAKED KURAMA';
+    }
+    if (this.raidId === 'rabbit_goddess') {
+      if (this.raidPhase === 1) {
+        const wz = this.raidMinions.filter((m) => m.hp > 0).length;
+        return `P1: BLACK ZETSU · ${wz} WHITE ZETSU`;
+      }
+      if (this.raidPhase === 2) return 'P2: KAGUYA OTSUTSUKI (DIMENSIONS)';
+      return 'P3: RABBIT TAILED BEAST';
+    }
+    if (this.raidId === 'shibuya_incident') {
+      if (this.raidPhase === 1) {
+        const jogo = this.raidMinions.find((m) => m.kind === 'jogo');
+        const hanami = this.raidMinions.find((m) => m.kind === 'hanami');
+        const jHp = jogo ? Math.max(0, Math.round(jogo.hp)) : 0;
+        const hHp = hanami ? Math.max(0, Math.round(hanami.hp)) : 0;
+        return `P1: JOGO ${jHp} · HANAMI ${hHp}`;
+      }
+      if (this.raidPhase === 2) {
+        return 'P2: MAHITO (IDLE TRANSFIGURATION)';
+      }
+      return 'P3: KENJAKU (PSEUDO-GETO)';
+    }
     if (this.raidId === 'arising_igris') {
       if (this.raidPhase === 1) {
         const alive = this.raidMinions.filter((m) => m.hp > 0).length;
@@ -12971,19 +15648,27 @@ export class FightingGameEngine {
       opp = this.guestViewSlot === 1 ? this.fighters[0] : this.fighters[1];
     }
 
-    const nextReady = (me.formLevel === 0 && me.awaken >= 50) || (me.formLevel === 1 && me.awaken >= 100);
+    const hasExtraFormMe = this.hasKlmFormAvailable(me);
+    const nextReady =
+      (me.formLevel === 0 && me.awaken >= 50) ||
+      (me.formLevel === 1 && me.awaken >= 100) ||
+      (me.formLevel === 2 && hasExtraFormMe && me.awaken >= 100);
+    const req1Me = getForm1UnlockLevel(me.config.id);
+    const req2Me = getForm2UnlockLevel(me.config.id);
     const formLockedLevel =
-      me.formLevel === 0 && me.level < FORM1_UNLOCK_LEVEL
-        ? FORM1_UNLOCK_LEVEL
-        : me.formLevel === 1 && me.level < FORM2_UNLOCK_LEVEL
-          ? FORM2_UNLOCK_LEVEL
+      me.formLevel === 0 && me.level < req1Me
+        ? req1Me
+        : me.formLevel === 1 && me.level < req2Me
+          ? req2Me
           : null;
     const nextName =
       me.formLevel === 0
         ? me.config.form1.shortLabel
         : me.formLevel === 1
           ? me.config.form2.shortLabel
-          : 'MAX';
+          : me.formLevel === 2 && hasExtraFormMe
+            ? 'KLM'
+            : 'MAX';
     const extraCfg = me.extraAbility ? EXTRA_ABILITIES[me.extraAbility] : null;
     const extraHud: AbilityHudState | null = extraCfg
       ? {
@@ -13021,7 +15706,7 @@ export class FightingGameEngine {
         series: me.config.series,
         formLevel: me.formLevel,
         formName: me.isKlmActive ? 'KURAMA LINK MODE' : this.getFormName(me),
-        formBuffLabel: me.isKlmActive ? '+30% SPD · +35% DMG' : this.getFormBuffLabel(me),
+        formBuffLabel: me.isKlmActive ? '+35% SPD · +45% DMG' : this.getFormBuffLabel(me),
         hp: me.hp,
         displayHp: me.displayHp,
         maxHp: me.maxHpCurrent,
@@ -13031,6 +15716,7 @@ export class FightingGameEngine {
         comboDamage: me.comboDamage,
         guardPct: Math.round(me.guardHp),
         level: me.level,
+        title: me.title ?? null,
         formLockedLevel,
         statusBadges: buildBadges(me),
         accent: me.isKlmActive ? '#facc15' : me.config.palette.accent,
@@ -13039,6 +15725,7 @@ export class FightingGameEngine {
         isMahoragaSwapReady: false,
         isPlayingMahoraga: Boolean(me.isPlayingMahoraga),
         isKlmActive: Boolean(me.isKlmActive),
+        hasExtraForm: hasExtraFormMe,
         abilities: this.buildAbilities(me),
         extra: extraHud,
       },
@@ -13058,6 +15745,7 @@ export class FightingGameEngine {
         comboDamage: opp.comboDamage,
         guardPct: Math.round(opp.guardHp),
         level: opp.level,
+        title: opp.title ?? null,
         visualVariant: opp.visualVariant,
         statusBadges: buildBadges(opp),
         accent: opp.config.palette.accent,
