@@ -574,6 +574,52 @@ export class FightingGameEngine {
         flashFrames: 0,
         attackCd: 34 + i * 18,
       }));
+    } else if (raidId === 'destruction_of_konoha') {
+      // Phase 1: Dual bosses — Asura Path (rocket missiles) & Animal Path (giant rhinos & hounds)!
+      bossF = makeFighter(1, getFighterConfig('pain'));
+      bossF.level = 10;
+      bossF.visualVariant = 'pain_deva';
+      bossF.maxHpCurrent = 3500 + (partySize - 1) * 1450;
+      bossF.hp = bossF.maxHpCurrent;
+      bossF.displayHp = bossF.maxHpCurrent;
+      const asuraHp = 1950 + (partySize - 1) * 850;
+      const animalHp = 1850 + (partySize - 1) * 800;
+      this.raidMinions = [
+        {
+          id: this.nextId++,
+          kind: 'asura_path',
+          name: 'ASURA PATH',
+          isBoss: true,
+          x: 288,
+          y: GROUND_Y,
+          vx: 0,
+          facing: -1,
+          hp: asuraHp,
+          maxHp: asuraHp,
+          state: 'idle',
+          stateFrame: 0,
+          flashFrames: 0,
+          attackCd: 52,
+          specialCd: 72,
+        },
+        {
+          id: this.nextId++,
+          kind: 'animal_path',
+          name: 'ANIMAL PATH',
+          isBoss: true,
+          x: 382,
+          y: GROUND_Y,
+          vx: 0,
+          facing: -1,
+          hp: animalHp,
+          maxHp: animalHp,
+          state: 'idle',
+          stateFrame: 12,
+          flashFrames: 0,
+          attackCd: 66,
+          specialCd: 92,
+        },
+      ];
     } else {
       // Taming Mahoraga Phase 1: Megumi
       bossF = makeFighter(1, getFighterConfig('megumi'));
@@ -695,6 +741,20 @@ export class FightingGameEngine {
             f.maxHpCurrent = this.raidPhase === 1 ? 2100 + (partySize - 1) * 850 : 3500 + (partySize - 1) * 1450;
           } else if (this.raidId === 'shibuya_incident') {
             f.maxHpCurrent = 3600 + (partySize - 1) * 1500;
+          } else if (this.raidId === 'final_valley') {
+            f.maxHpCurrent = this.raidPhase === 1 ? 3200 + (partySize - 1) * 1400 : 3800 + (partySize - 1) * 1600;
+          } else if (this.raidId === 'rabbit_goddess') {
+            f.maxHpCurrent =
+              this.raidPhase === 1
+                ? 1650 + (partySize - 1) * 750
+                : this.raidPhase === 2
+                  ? 3400 + (partySize - 1) * 1400
+                  : 4200 + (partySize - 1) * 1700;
+          } else if (this.raidId === 'destruction_of_konoha') {
+            f.maxHpCurrent =
+              this.raidPhase === 2
+                ? 3500 + (partySize - 1) * 1450
+                : 4400 + (partySize - 1) * 1750;
           } else {
             f.maxHpCurrent = this.raidPhase === 1 ? 2200 + (partySize - 1) * 900 : 3400 + (partySize - 1) * 1400;
           }
@@ -2294,7 +2354,11 @@ export class FightingGameEngine {
       if (minionsOnly && this.raidMinions.length > 0 && this.raidMinions.every((m) => m.hp <= 0)) {
         this.triggerRaidPhase2();
       } else if (!minionsOnly && this.fighters[1].hp <= 0) {
-        if (this.raidId === 'shibuya_incident' || this.raidId === 'rabbit_goddess') {
+        if (
+          this.raidId === 'shibuya_incident' ||
+          this.raidId === 'rabbit_goddess' ||
+          this.raidId === 'destruction_of_konoha'
+        ) {
           if (this.raidPhase === 2) {
             this.triggerRaidPhase3();
           } else if (this.raidPhase === 1 && this.raidId === 'rabbit_goddess') {
@@ -3048,6 +3112,7 @@ export class FightingGameEngine {
         escanor: 'NOON JUDGMENT!',
         kenjaku: 'WOMB CRUSH!',
         kaguya: 'DIMENSIONAL CRUSH!',
+        pain: 'SHINRA TENSEI!',
       };
       this.activeSequence = {
         id: this.nextId++,
@@ -4889,6 +4954,115 @@ export class FightingGameEngine {
       this.spawnImpactRing(f.x, f.y - 30, '#e879f9', 58);
       this.spawnSparks(f.x, f.y - 30, '#fdf4ff', '#7e22ce', 16);
       sound.special();
+      return;
+    }
+
+    // Pain [3]: Base Multi-Headed Dog | Form 1 Human Path Soul Rip | Final Asura Laser Cannon (Beam Clash!)
+    if (f.config.id === 'pain') {
+      const dmgMult = this.getDamageMult(f);
+      const cdMult = this.getCooldownMult(f);
+      if (f.formLevel >= 2) {
+        f.cdSummon = Math.round(220 * cdMult);
+        f.state = 'domainCast';
+        f.stateFrame = 0;
+        this.setCallout('ASURA LASER CANNON', 'CHAKRA BEAM · CLASH ELIGIBLE', 'crimson', 34);
+        this.triggerShake(9, 20);
+        sound.special();
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: f.slot,
+          fighterId: 'pain',
+          kind: 'asuraLaserCannon',
+          x: f.x + f.facing * 175,
+          y: f.y - 32,
+          originX: f.x + f.facing * 24,
+          originY: f.y - 32,
+          vx: f.facing * 3.0,
+          vy: 0,
+          w: 360,
+          h: 48,
+          damage: Math.round(172 * dmgMult),
+          chipDamage: 40,
+          knockbackX: f.facing * 11.4,
+          knockbackY: -3.2,
+          hitstun: 36,
+          guardBreak: true,
+          life: 36,
+          maxLife: 36,
+          color: '#9333ea',
+          brightColor: '#ffffff',
+          hasHit: false,
+          multiHit: true,
+          frame: 0,
+        });
+        return;
+      }
+      if (f.formLevel === 1) {
+        f.cdSummon = Math.round(245 * cdMult);
+        f.state = 'dash';
+        f.stateFrame = 0;
+        f.x = clamp(opp.x - f.facing * 28, STAGE_LEFT + 18, STAGE_RIGHT - 18);
+        this.setCallout('HUMAN PATH SOUL RIP', 'TRUE DMG + 4S ABILITY SEAL', 'crimson', 34);
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: f.slot,
+          fighterId: 'pain',
+          kind: 'humanSoulRip',
+          x: opp.x,
+          y: opp.y - 32,
+          originX: f.x,
+          originY: f.y - 32,
+          vx: 0,
+          vy: 0,
+          w: 66,
+          h: 66,
+          damage: Math.round(138 * dmgMult),
+          chipDamage: 32,
+          knockbackX: f.facing * 6.0,
+          knockbackY: -2.0,
+          hitstun: 42,
+          guardBreak: true,
+          life: 24,
+          maxLife: 24,
+          color: '#a855f7',
+          brightColor: '#67e8f9',
+          hasHit: false,
+          frame: 0,
+        });
+        sound.hit('heavy');
+        return;
+      }
+      // Base: Summoning Giant Multi-Headed Dog
+      f.cdSummon = Math.round(215 * cdMult);
+      f.state = 'summonCast';
+      f.stateFrame = 0;
+      this.setCallout('MULTI-HEADED DOG', 'ANIMAL PATH SUMMON', 'gold', 32);
+      this.projectiles.push({
+        id: this.nextId++,
+        owner: f.slot,
+        fighterId: 'pain',
+        kind: 'multiHeadedDog',
+        x: f.x + f.facing * 32,
+        y: GROUND_Y - 22,
+        originX: f.x,
+        originY: GROUND_Y - 22,
+        vx: f.facing * 9.8,
+        vy: 0,
+        w: 64,
+        h: 44,
+        damage: Math.round(92 * dmgMult),
+        chipDamage: 20,
+        knockbackX: f.facing * 8.2,
+        knockbackY: -3.2,
+        hitstun: 28,
+        life: 52,
+        maxLife: 52,
+        color: '#6b21a8',
+        brightColor: '#e9d5ff',
+        hasHit: false,
+        frame: 0,
+      });
+      sound.hit('heavy');
       return;
     }
 
@@ -7364,6 +7538,123 @@ export class FightingGameEngine {
       return;
     }
 
+    // Pain [4]: Base Chakra Receiver Combo | Form 1 Super Almighty Push | Final Six Paths Cataclysm!
+    if (f.config.id === 'pain') {
+      const dmgMult = this.getDamageMult(f);
+      const cdMult = this.getCooldownMult(f);
+      if (f.formLevel >= 2) {
+        f.cdDomain = Math.round(450 * cdMult);
+        f.state = 'domainCast';
+        f.stateFrame = 0;
+        f.invulnFrames = 42;
+        this.triggerCutIn(f, 'SIX PATHS CATACLYSM', 'ALL SIX PATHS RUSH IN UNISON', '#9333ea', () => {
+          this.screenFlashAlpha = 0.8;
+          this.screenFlashColor = '#e9d5ff';
+          this.triggerShake(13, 30);
+          sound.koGong();
+          this.projectiles.push({
+            id: this.nextId++,
+            owner: f.slot,
+            fighterId: 'pain',
+            kind: 'sixPathsCataclysm',
+            x: opp.x,
+            y: opp.y - 34,
+            originX: f.x,
+            originY: f.y - 34,
+            vx: 0,
+            vy: 0,
+            w: 240,
+            h: 110,
+            damage: Math.round(295 * dmgMult),
+            chipDamage: 60,
+            knockbackX: f.facing * 12.2,
+            knockbackY: -5.4,
+            hitstun: 58,
+            guardBreak: true,
+            life: 44,
+            maxLife: 44,
+            color: '#9333ea',
+            brightColor: '#fae8ff',
+            hasHit: false,
+            frame: 0,
+          });
+        });
+        return;
+      }
+      if (f.formLevel === 1) {
+        f.cdDomain = Math.round(340 * cdMult);
+        f.state = 'domainCast';
+        f.stateFrame = 0;
+        f.invulnFrames = 32;
+        this.triggerCutIn(f, 'SUPER ALMIGHTY PUSH', 'SHINRA TENSEI · FULL ARENA', '#a855f7', () => {
+          this.screenFlashAlpha = 0.72;
+          this.screenFlashColor = '#f3e8ff';
+          this.triggerShake(12, 26);
+          sound.domainShatter();
+          this.projectiles.push({
+            id: this.nextId++,
+            owner: f.slot,
+            fighterId: 'pain',
+            kind: 'superAlmightyPush',
+            x: f.x,
+            y: f.y - 32,
+            originX: f.x,
+            originY: f.y - 32,
+            vx: 0,
+            vy: 0,
+            w: 440,
+            h: 260,
+            damage: Math.round(215 * dmgMult),
+            chipDamage: 48,
+            knockbackX: f.facing * 14.5,
+            knockbackY: -5.8,
+            hitstun: 52,
+            guardBreak: true,
+            life: 32,
+            maxLife: 32,
+            color: '#a855f7',
+            brightColor: '#ffffff',
+            hasHit: false,
+            frame: 0,
+          });
+        });
+        return;
+      }
+      // Base: Chakra Receiver Combo (4-hit black rod strike that briefly slows enemy cooldowns!)
+      f.cdDomain = Math.round(205 * cdMult);
+      f.state = 'm1_3';
+      f.stateFrame = 0;
+      f.x = clamp(opp.x - f.facing * 30, STAGE_LEFT + 18, STAGE_RIGHT - 18);
+      this.setCallout('CHAKRA RECEIVER COMBO', 'SLOWS ENEMY COOLDOWNS', 'crimson', 32);
+      this.projectiles.push({
+        id: this.nextId++,
+        owner: f.slot,
+        fighterId: 'pain',
+        kind: 'chakraRodCombo',
+        x: opp.x,
+        y: opp.y - 30,
+        originX: f.x,
+        originY: f.y - 30,
+        vx: 0,
+        vy: 0,
+        w: 76,
+        h: 64,
+        damage: Math.round(118 * dmgMult),
+        chipDamage: 24,
+        knockbackX: f.facing * 6.5,
+        knockbackY: -2.2,
+        hitstun: 30,
+        life: 26,
+        maxLife: 26,
+        color: '#09090b',
+        brightColor: '#c084fc',
+        hasHit: false,
+        frame: 0,
+      });
+      sound.hit('heavy');
+      return;
+    }
+
     // Kaguya Otsutsuki [4]: Base Yomotsu Portal | Form 1 Gravity Dimension Crush | Final Expansive Truth-Seeking Orb!
     if (f.config.id === 'kaguya') {
       const dmgMult = this.getDamageMult(f);
@@ -8420,6 +8711,118 @@ export class FightingGameEngine {
       return;
     }
 
+    // Pain [1]: Base Almighty Push (reflects projectiles!) | Form 1 Asura Missile Barrage | Final Planetary Devastation (Chibaku Tensei)!
+    if (f.config.id === 'pain') {
+      const dmgMult = this.getDamageMult(f);
+      if (f.formLevel >= 2) {
+        this.setCallout('CHIBAKU TENSEI', 'PLANETARY DEVASTATION', 'crimson', 38);
+        this.triggerShake(10, 22);
+        sound.domainShatter();
+        const tx = clamp(opp.x, STAGE_LEFT + 44, STAGE_RIGHT - 44);
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: f.slot,
+          fighterId: 'pain',
+          kind: 'chibakuTensei',
+          x: tx,
+          y: GROUND_Y - 110,
+          originX: tx,
+          originY: GROUND_Y - 110,
+          vx: 0,
+          vy: 1.4,
+          w: 165,
+          h: 190,
+          damage: Math.round(185 * dmgMult),
+          chipDamage: 38,
+          knockbackX: 0,
+          knockbackY: -6.2,
+          hitstun: 64,
+          guardBreak: true,
+          life: 60,
+          maxLife: 60,
+          color: '#09090b',
+          brightColor: '#c084fc',
+          hasHit: false,
+          pullTarget: true,
+          frame: 0,
+        });
+        return;
+      }
+      if (f.formLevel === 1) {
+        this.setCallout('ASURA MISSILES', 'HOMING ROCKET BARRAGE', 'gold', 30);
+        sound.special();
+        for (let mi = 0; mi < 5; mi++) {
+          this.projectiles.push({
+            id: this.nextId++,
+            owner: f.slot,
+            fighterId: 'pain',
+            kind: 'asuraMissile',
+            x: f.x + f.facing * (22 + mi * 8),
+            y: f.y - 26 - (mi - 2) * 8,
+            originX: f.x,
+            originY: f.y - 26,
+            vx: f.facing * (9.2 + mi * 0.45),
+            vy: (mi - 2) * 0.45,
+            w: 32,
+            h: 16,
+            damage: Math.round(34 * dmgMult),
+            chipDamage: 8,
+            knockbackX: f.facing * 4.2,
+            knockbackY: -1.4,
+            hitstun: 16,
+            delayFrames: mi * 6,
+            life: 52,
+            maxLife: 52,
+            color: '#ef4444',
+            brightColor: '#fde047',
+            hasHit: false,
+            frame: 0,
+          });
+        }
+        return;
+      }
+      // Base: Almighty Push (Shinra Tensei) — reflects enemy projectiles & blasts back nearby foes!
+      let reflected = 0;
+      for (const proj of this.projectiles) {
+        if (proj.owner !== f.slot && Math.hypot(proj.x - f.x, proj.y - (f.y - 30)) < 140) {
+          proj.owner = f.slot;
+          proj.vx = -proj.vx * 1.15;
+          proj.knockbackX = -proj.knockbackX;
+          reflected++;
+        }
+      }
+      this.setCallout('ALMIGHTY PUSH', reflected > 0 ? `REFLECTED ${reflected}!` : 'SHINRA TENSEI', 'gold', 30);
+      this.triggerShake(7, 14);
+      sound.hit('heavy');
+      this.projectiles.push({
+        id: this.nextId++,
+        owner: f.slot,
+        fighterId: 'pain',
+        kind: 'almightyPush',
+        x: f.x,
+        y: f.y - 30,
+        originX: f.x,
+        originY: f.y - 30,
+        vx: 0,
+        vy: 0,
+        w: 196,
+        h: 140,
+        damage: Math.round(88 * dmgMult),
+        chipDamage: 22,
+        knockbackX: f.facing * 12.6,
+        knockbackY: -4.2,
+        hitstun: 34,
+        guardBreak: true,
+        life: 24,
+        maxLife: 24,
+        color: '#a855f7',
+        brightColor: '#f3e8ff',
+        hasHit: false,
+        frame: 0,
+      });
+      return;
+    }
+
     // Kaguya Otsutsuki [1]: Base Ash Bones | Form 1 Eighty Gods Vacuum Attack | Final God Tree Root Apocalypse!
     if (f.config.id === 'kaguya') {
       const dmgMult = this.getDamageMult(f);
@@ -9401,6 +9804,122 @@ export class FightingGameEngine {
       });
       this.triggerShake(5.5, 10);
       sound.hit('heavy');
+      return;
+    }
+
+    // Pain [2]: Base Universal Pull | Form 1 Preta Path Absorption | Final King of Hell: Revival!
+    if (f.config.id === 'pain') {
+      const dmgMult = this.getDamageMult(f);
+      if (f.formLevel >= 2) {
+        const heal = 340;
+        f.hp = Math.min(f.maxHpCurrent, f.hp + heal);
+        f.burnFrames = 0;
+        f.stunFrames = 0;
+        f.groundStunFrames = 0;
+        this.spawnDamagePopup(f.x, f.y - 58, `+${heal} HP`, '#4ade80', true);
+        this.setCallout('KING OF HELL', 'REVIVAL · CLEARED DEBUFFS', 'gold', 34);
+        sound.koGong();
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: f.slot,
+          fighterId: 'pain',
+          kind: 'kingOfHellRevival',
+          x: f.x - f.facing * 14,
+          y: f.y - 40,
+          originX: f.x,
+          originY: f.y - 40,
+          vx: 0,
+          vy: 0,
+          w: 96,
+          h: 96,
+          damage: 0,
+          chipDamage: 0,
+          knockbackX: 0,
+          knockbackY: 0,
+          hitstun: 0,
+          life: 44,
+          maxLife: 44,
+          color: '#22c55e',
+          brightColor: '#bbf7d0',
+          hasHit: true,
+          frame: 0,
+        });
+        return;
+      }
+      if (f.formLevel === 1) {
+        let absorbed = 0;
+        for (let pi = this.projectiles.length - 1; pi >= 0; pi--) {
+          const proj = this.projectiles[pi];
+          if (proj.owner !== f.slot && Math.hypot(proj.x - f.x, proj.y - (f.y - 30)) < 120) {
+            absorbed += Math.max(40, Math.round(proj.damage * 0.85));
+            this.projectiles.splice(pi, 1);
+          }
+        }
+        const totalHeal = Math.max(95, absorbed);
+        f.hp = Math.min(f.maxHpCurrent, f.hp + totalHeal);
+        f.invulnFrames = Math.max(f.invulnFrames, 36);
+        this.spawnDamagePopup(f.x, f.y - 54, `+${totalHeal}`, '#c084fc', false);
+        this.setCallout('PRETA ABSORPTION', absorbed > 0 ? `ABSORBED +${totalHeal} HP!` : 'ENERGY BARRIER', 'gold', 30);
+        sound.special();
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: f.slot,
+          fighterId: 'pain',
+          kind: 'pretaBarrier',
+          x: f.x,
+          y: f.y - 30,
+          originX: f.x,
+          originY: f.y - 30,
+          vx: 0,
+          vy: 0,
+          w: 84,
+          h: 84,
+          damage: Math.round(42 * dmgMult),
+          chipDamage: 12,
+          knockbackX: f.facing * 5.0,
+          knockbackY: -2.0,
+          hitstun: 18,
+          life: 44,
+          maxLife: 44,
+          color: '#a855f7',
+          brightColor: '#e9d5ff',
+          hasHit: false,
+          frame: 0,
+        });
+        return;
+      }
+      // Base: Universal Pull (Banshō Ten'in) — yanks opponent straight to Pain and impales with black rod!
+      this.setCallout('UNIVERSAL PULL', 'BANSHŌ TEN’IN', 'crimson', 30);
+      sound.special();
+      opp.x = clamp(f.x + f.facing * 42, STAGE_LEFT + 18, STAGE_RIGHT - 18);
+      opp.y = GROUND_Y;
+      opp.vy = 0;
+      this.spawnImpactRing(opp.x, opp.y - 30, '#c084fc', 56);
+      this.projectiles.push({
+        id: this.nextId++,
+        owner: f.slot,
+        fighterId: 'pain',
+        kind: 'universalPull',
+        x: opp.x,
+        y: opp.y - 30,
+        originX: f.x,
+        originY: f.y - 30,
+        vx: 0,
+        vy: 0,
+        w: 78,
+        h: 72,
+        damage: Math.round(86 * dmgMult),
+        chipDamage: 18,
+        knockbackX: -f.facing * 2.0,
+        knockbackY: -1.5,
+        hitstun: 44,
+        life: 24,
+        maxLife: 24,
+        color: '#a855f7',
+        brightColor: '#f3e8ff',
+        hasHit: false,
+        frame: 0,
+      });
       return;
     }
 
@@ -10741,7 +11260,9 @@ export class FightingGameEngine {
     return (
       this.mode === 'RAID' &&
       this.raidPhase === 1 &&
-      (this.raidId === 'arising_igris' || this.raidId === 'shibuya_incident')
+      (this.raidId === 'arising_igris' ||
+        this.raidId === 'shibuya_incident' ||
+        this.raidId === 'destruction_of_konoha')
     );
   }
 
@@ -10934,6 +11455,76 @@ export class FightingGameEngine {
         continue;
       }
 
+      // Special attacks for Asura Path (homing missiles) and Animal Path (giant charging rhinos & hounds)!
+      if (m.kind === 'asura_path' && (m.specialCd ?? 0) <= 0) {
+        m.specialCd = 122;
+        m.state = 'swing';
+        m.stateFrame = 0;
+        for (let mi = 0; mi < 3; mi++) {
+          this.projectiles.push({
+            id: this.nextId++,
+            owner: 1,
+            fighterId: 'pain',
+            kind: 'asuraMissile',
+            x: m.x + m.facing * 24,
+            y: m.y - 30 - (mi - 1) * 10,
+            originX: m.x,
+            originY: m.y - 30,
+            vx: m.facing * (8.4 + mi * 0.5),
+            vy: 0,
+            w: 32,
+            h: 16,
+            damage: 52,
+            chipDamage: 14,
+            knockbackX: m.facing * 5.2,
+            knockbackY: -2.0,
+            hitstun: 18,
+            delayFrames: mi * 8,
+            life: 52,
+            maxLife: 52,
+            color: '#ef4444',
+            brightColor: '#fde047',
+            hasHit: false,
+            frame: 0,
+          });
+        }
+        sound.special();
+        continue;
+      }
+      if (m.kind === 'animal_path' && (m.specialCd ?? 0) <= 0) {
+        m.specialCd = 148;
+        m.state = 'swing';
+        m.stateFrame = 0;
+        const summonRhino = Math.random() < 0.5;
+        this.projectiles.push({
+          id: this.nextId++,
+          owner: 1,
+          fighterId: 'pain',
+          kind: summonRhino ? 'animalRhinoCharge' : 'multiHeadedDog',
+          x: m.x + m.facing * 32,
+          y: GROUND_Y - 22,
+          originX: m.x,
+          originY: GROUND_Y - 22,
+          vx: m.facing * (summonRhino ? 7.6 : 9.8),
+          vy: 0,
+          w: summonRhino ? 78 : 64,
+          h: summonRhino ? 48 : 42,
+          damage: summonRhino ? 78 : 64,
+          chipDamage: 18,
+          knockbackX: m.facing * 8.4,
+          knockbackY: -3.4,
+          hitstun: 26,
+          life: 62,
+          maxLife: 62,
+          color: summonRhino ? '#57534e' : '#6b21a8',
+          brightColor: '#e9d5ff',
+          hasHit: false,
+          frame: 0,
+        });
+        sound.hit('heavy');
+        continue;
+      }
+
       const meleeRange = m.isBoss ? 58 : m.kind === 'mahito_minion' ? 40 : 52;
       const meleeDmg = m.isBoss ? 44 : m.kind === 'mahito_minion' ? 20 : 34;
       const moveSpd = m.kind === 'jogo' ? 1.85 : m.kind === 'hanami' ? 1.35 : m.kind === 'mahito_minion' ? 2.2 : 1.45;
@@ -10995,6 +11586,163 @@ export class FightingGameEngine {
     this.raidBossSpecialTimer--;
     if (this.raidBossSpecialTimer > 0) return;
     const target = this.pickRaidBossTarget();
+
+    if (this.raidId === 'destruction_of_konoha') {
+      if (this.raidPhase === 2) {
+        // Deva Path Pain: Almighty Push & Universal Pull + black chakra rod stabs!
+        this.raidBossSpecialTimer = 132;
+        if (Math.random() < 0.52) {
+          this.projectiles.push({
+            id: this.nextId++,
+            owner: 1,
+            fighterId: 'pain',
+            kind: 'almightyPush',
+            x: boss.x,
+            y: boss.y - 30,
+            originX: boss.x,
+            originY: boss.y - 30,
+            vx: 0,
+            vy: 0,
+            w: 220,
+            h: 150,
+            damage: 92,
+            chipDamage: 24,
+            knockbackX: boss.facing * 13.0,
+            knockbackY: -4.6,
+            hitstun: 32,
+            guardBreak: true,
+            life: 24,
+            maxLife: 24,
+            color: '#a855f7',
+            brightColor: '#f3e8ff',
+            hasHit: false,
+            frame: 0,
+          });
+          sound.hit('heavy');
+        } else {
+          target.x = clamp(boss.x + boss.facing * 42, STAGE_LEFT + 18, STAGE_RIGHT - 18);
+          target.y = GROUND_Y;
+          this.projectiles.push({
+            id: this.nextId++,
+            owner: 1,
+            fighterId: 'pain',
+            kind: 'chakraRodCombo',
+            x: target.x,
+            y: target.y - 30,
+            originX: boss.x,
+            originY: boss.y - 30,
+            vx: 0,
+            vy: 0,
+            w: 76,
+            h: 64,
+            damage: 88,
+            chipDamage: 22,
+            knockbackX: boss.facing * 6.5,
+            knockbackY: -2.0,
+            hitstun: 34,
+            life: 26,
+            maxLife: 26,
+            color: '#09090b',
+            brightColor: '#c084fc',
+            hasHit: false,
+            frame: 0,
+          });
+          sound.special();
+        }
+      } else {
+        // Phase 3: Emaciated Nagato — Full Six Paths (Soul Rip, Asura Laser Cannon & Chibaku Tensei)!
+        this.raidBossSpecialTimer = 142;
+        const roll = Math.random();
+        if (roll < 0.36) {
+          this.projectiles.push({
+            id: this.nextId++,
+            owner: 1,
+            fighterId: 'pain',
+            kind: 'asuraLaserCannon',
+            x: boss.x + boss.facing * 175,
+            y: boss.y - 34,
+            originX: boss.x + boss.facing * 24,
+            originY: boss.y - 34,
+            vx: boss.facing * 3.0,
+            vy: 0,
+            w: 360,
+            h: 48,
+            damage: 118,
+            chipDamage: 28,
+            knockbackX: boss.facing * 10.6,
+            knockbackY: -3.2,
+            hitstun: 34,
+            guardBreak: true,
+            life: 36,
+            maxLife: 36,
+            color: '#9333ea',
+            brightColor: '#ffffff',
+            hasHit: false,
+            multiHit: true,
+            frame: 0,
+          });
+          sound.special();
+        } else if (roll < 0.7) {
+          this.projectiles.push({
+            id: this.nextId++,
+            owner: 1,
+            fighterId: 'pain',
+            kind: 'chibakuTensei',
+            x: clamp(target.x, STAGE_LEFT + 44, STAGE_RIGHT - 44),
+            y: GROUND_Y - 110,
+            originX: target.x,
+            originY: GROUND_Y - 110,
+            vx: 0,
+            vy: 1.4,
+            w: 160,
+            h: 185,
+            damage: 116,
+            chipDamage: 26,
+            knockbackX: 0,
+            knockbackY: -5.8,
+            hitstun: 42,
+            guardBreak: true,
+            life: 58,
+            maxLife: 58,
+            color: '#09090b',
+            brightColor: '#c084fc',
+            hasHit: false,
+            pullTarget: true,
+            frame: 0,
+          });
+          sound.domainShatter();
+        } else {
+          this.projectiles.push({
+            id: this.nextId++,
+            owner: 1,
+            fighterId: 'pain',
+            kind: 'humanSoulRip',
+            x: target.x,
+            y: target.y - 32,
+            originX: boss.x,
+            originY: boss.y - 32,
+            vx: 0,
+            vy: 0,
+            w: 72,
+            h: 72,
+            damage: 98,
+            chipDamage: 24,
+            knockbackX: boss.facing * 5.2,
+            knockbackY: -2.0,
+            hitstun: 36,
+            guardBreak: true,
+            life: 24,
+            maxLife: 24,
+            color: '#a855f7',
+            brightColor: '#67e8f9',
+            hasHit: false,
+            frame: 0,
+          });
+          sound.hit('heavy');
+        }
+      }
+      return;
+    }
 
     if (this.raidId === 'final_valley') {
       if (this.raidPhase === 1) {
@@ -11684,6 +12432,32 @@ export class FightingGameEngine {
       return;
     }
 
+    if (this.raidId === 'destruction_of_konoha') {
+      boss.config = getFighterConfig('pain');
+      boss.baseConfig = boss.config;
+      boss.visualVariant = 'pain_deva';
+      boss.x = 344;
+      boss.y = GROUND_Y;
+      boss.facing = -1;
+      boss.formLevel = 1;
+      boss.maxHpCurrent = 3500 + (partySize - 1) * 1450;
+      boss.hp = boss.maxHpCurrent;
+      boss.displayHp = boss.maxHpCurrent;
+      boss.state = 'transform';
+      boss.stateFrame = 0;
+      boss.invulnFrames = 68;
+      this.triggerCutIn(boss, 'DEVA PATH PAIN', 'PHASE 2 · ALMIGHTY PUSH', '#a855f7', () => {
+        this.screenFlashAlpha = 0.78;
+        this.screenFlashColor = '#e9d5ff';
+        this.spawnImpactRing(boss.x, boss.y - 38, '#9333ea', 98);
+        this.triggerShake(11, 28);
+        this.setCallout('PHASE 2 · DEVA PATH', 'KNOW PAIN!', 'gold', 90);
+        sound.koGong();
+        this.pushHud(true);
+      });
+      return;
+    }
+
     // Default: Taming Mahoraga
     boss.config = MAHORAGA_CONFIG;
     boss.baseConfig = MAHORAGA_CONFIG;
@@ -11732,6 +12506,35 @@ export class FightingGameEngine {
     };
     healPlayer(this.fighters[0]);
     for (const a of this.raidAllies) healPlayer(a.fighter);
+
+    if (this.raidId === 'destruction_of_konoha') {
+      boss.config = getFighterConfig('pain');
+      boss.baseConfig = boss.config;
+      boss.visualVariant = 'nagato_six_paths';
+      boss.x = 348;
+      boss.y = GROUND_Y;
+      boss.facing = -1;
+      boss.formLevel = 2;
+      boss.maxHpCurrent = 4400 + (partySize - 1) * 1750;
+      boss.hp = boss.maxHpCurrent;
+      boss.displayHp = boss.maxHpCurrent;
+      boss.state = 'transform';
+      boss.stateFrame = 0;
+      boss.invulnFrames = 75;
+      boss.stunFrames = 0;
+      boss.domainStunnedFrames = 0;
+      boss.groundStunFrames = 0;
+      this.triggerCutIn(boss, 'EMACIATED NAGATO', 'FINAL PHASE 3 · FULL SIX PATHS', '#c084fc', () => {
+        this.screenFlashAlpha = 0.84;
+        this.screenFlashColor = '#e9d5ff';
+        this.spawnImpactRing(boss.x, boss.y - 38, '#6b21a8', 112);
+        this.triggerShake(13, 32);
+        this.setCallout('PHASE 3 · NAGATO', 'DEFEAT HIM TO UNLOCK PAIN!', 'gold', 92);
+        sound.koGong();
+        this.pushHud(true);
+      });
+      return;
+    }
 
     if (this.raidId === 'rabbit_goddess') {
       boss.config = getFighterConfig('kaguya');
@@ -12155,6 +12958,7 @@ export class FightingGameEngine {
       p.kind === 'miniUzumaki' ||
       p.kind === 'miniBijuuBomb' ||
       p.kind === 'juubiLightningBeam' ||
+      p.kind === 'asuraLaserCannon' ||
       p.kind === 'expansiveTso' ||
       p.kind === 'getsuga' ||
       p.kind === 'slashWave' ||
@@ -12185,6 +12989,8 @@ export class FightingGameEngine {
         return 'TAILED BEAST BOMB';
       case 'juubiLightningBeam':
         return 'LIGHTNING BEAM';
+      case 'asuraLaserCannon':
+        return 'ASURA LASER CANNON';
       case 'expansiveTso':
         return 'EXPANSIVE TSO';
       case 'getsuga':
@@ -12742,6 +13548,21 @@ export class FightingGameEngine {
             } else if (p.kind === 'expansiveTso' && opp.hp < prevHp) {
               this.triggerShake(12, 26);
               this.spawnImpactRing(opp.x, opp.y - 32, '#ef4444', 110);
+            } else if (p.kind === 'chakraRodCombo' && !wasBlocked && opp.hp < prevHp) {
+              opp.cdSkill1 = Math.max(opp.cdSkill1, 120);
+              opp.cdSkill2 = Math.max(opp.cdSkill2, 120);
+              this.setStatus(opp, 'CD SLOWED!', '#c084fc', 48);
+            } else if (p.kind === 'humanSoulRip' && opp.hp < prevHp) {
+              opp.cdSkill1 = Math.max(opp.cdSkill1, 240);
+              opp.groundStunFrames = Math.max(opp.groundStunFrames, 42);
+              this.setStatus(opp, 'SOUL SEALED 4S!', '#67e8f9', 54);
+            } else if (p.kind === 'universalPull' && opp.hp < prevHp) {
+              opp.groundStunFrames = Math.max(opp.groundStunFrames, 44);
+              this.setStatus(opp, 'IMPALED!', '#c084fc', 42);
+            } else if (p.kind === 'chibakuTensei' && opp.hp < prevHp) {
+              opp.x += (p.x - opp.x) * 0.45;
+              opp.groundStunFrames = Math.max(opp.groundStunFrames, 54);
+              this.setStatus(opp, 'CHIBAKU SLAM!', '#e9d5ff', 50);
             }
             if (!p.multiHit && !isPersistent) {
               this.projectiles.splice(i, 1);
@@ -13172,7 +13993,16 @@ export class FightingGameEngine {
     }
     // Render Castle Knights / Jogo / Hanami / Mahito Transfigured Minions
     for (const m of this.raidMinions) {
-      if (m.kind === 'jogo' || m.kind === 'hanami' || m.kind === 'mahito_minion' || m.kind === 'white_zetsu') {
+      if (
+        m.kind === 'jogo' ||
+        m.kind === 'hanami' ||
+        m.kind === 'mahito_minion' ||
+        m.kind === 'white_zetsu' ||
+        m.kind === 'asura_path' ||
+        m.kind === 'animal_path' ||
+        m.kind === 'konoha_rhino' ||
+        m.kind === 'konoha_hound'
+      ) {
         drawShibuyaEntity(ctx, m, this.stage.shadowColor);
       } else {
         drawCastleKnight(ctx, m, this.stage.shadowColor);
@@ -15006,6 +15836,25 @@ export class FightingGameEngine {
 
   private buildAbilities(f: FighterRuntime): AbilityHudState[] {
     const cdMult = this.getCooldownMult(f);
+    // Pain (Deva Path) custom 3-form abilities (Base / Six Paths Formation / Nagato Awakening)!
+    if (f.config.id === 'pain') {
+      if (f.formLevel >= 2) {
+        return [
+          { key: '1', name: 'Planetary Devastation', shortLabel: 'Chibaku Tensei', roleLabel: 'GRAVITY', cd: f.cdSkill1, maxCd: Math.round(260 * cdMult), ready: f.cdSkill1 <= 0, accent: '#6b21a8', awakened: true },
+          { key: '2', name: 'King of Hell: Revival', shortLabel: 'King of Hell', roleLabel: 'HEAL', cd: f.cdSkill2, maxCd: Math.round(340 * cdMult), ready: f.cdSkill2 <= 0, accent: '#22c55e', awakened: true },
+          { key: '3', name: 'Asura Laser Cannon', shortLabel: 'Asura Beam', roleLabel: 'BEAM', cd: f.cdSummon, maxCd: Math.round(220 * cdMult), ready: f.cdSummon <= 0, accent: '#d8b4fe', awakened: true },
+          { key: '4', name: 'Six Paths Cataclysm', shortLabel: 'Six Paths', roleLabel: 'ULT', cd: f.cdDomain, maxCd: Math.round(450 * cdMult), ready: f.cdDomain <= 0, accent: '#9333ea', awakened: true },
+        ];
+      }
+      if (f.formLevel === 1) {
+        return [
+          { key: '1', name: 'Asura Missile Barrage', shortLabel: 'Missiles', roleLabel: 'VOLLEY', cd: f.cdSkill1, maxCd: Math.round(185 * cdMult), ready: f.cdSkill1 <= 0, accent: '#f97316', awakened: true },
+          { key: '2', name: 'Preta Path Absorption', shortLabel: 'Preta Shield', roleLabel: 'ABSORB', cd: f.cdSkill2, maxCd: Math.round(235 * cdMult), ready: f.cdSkill2 <= 0, accent: '#a855f7', awakened: true },
+          { key: '3', name: 'Human Path Soul Rip', shortLabel: 'Soul Rip', roleLabel: 'SEAL', cd: f.cdSummon, maxCd: Math.round(245 * cdMult), ready: f.cdSummon <= 0, accent: '#c084fc', awakened: true },
+          { key: '4', name: 'Super Almighty Push', shortLabel: 'Super Push', roleLabel: 'ULT', cd: f.cdDomain, maxCd: Math.round(340 * cdMult), ready: f.cdDomain <= 0, accent: '#e9d5ff', awakened: true },
+        ];
+      }
+    }
     // Kaguya Otsutsuki custom 3-form abilities (Base / Amenominaka / Rabbit Goddess)!
     if (f.config.id === 'kaguya') {
       if (f.formLevel >= 2) {
@@ -15598,6 +16447,17 @@ export class FightingGameEngine {
   }
 
   private getRaidBossDisplayName(): string {
+    if (this.raidId === 'destruction_of_konoha') {
+      if (this.raidPhase === 1) {
+        const asura = this.raidMinions.find((m) => m.kind === 'asura_path');
+        const animal = this.raidMinions.find((m) => m.kind === 'animal_path');
+        const aHp = asura ? Math.max(0, Math.round(asura.hp)) : 0;
+        const nHp = animal ? Math.max(0, Math.round(animal.hp)) : 0;
+        return `P1: ASURA ${aHp} · ANIMAL ${nHp}`;
+      }
+      if (this.raidPhase === 2) return 'P2: DEVA PATH PAIN';
+      return 'P3: EMACIATED NAGATO';
+    }
     if (this.raidId === 'final_valley') {
       return this.raidPhase === 1 ? 'P1: TEN-TAILS MADARA' : 'P2: SUSANOO-CLOAKED KURAMA';
     }

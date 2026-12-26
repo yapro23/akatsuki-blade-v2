@@ -93,7 +93,10 @@ export interface NetFighterSnapshot {
     | 'susanoo_kurama'
     | 'black_zetsu'
     | 'kaguya_boss'
-    | 'rabbit_beast';
+    | 'rabbit_beast'
+    | 'asura_path'
+    | 'pain_deva'
+    | 'nagato_six_paths';
   isPlayingMahoraga?: boolean;
   name?: string;
 }

@@ -46,6 +46,7 @@ import {
   getLevelUpgradeCost,
   HudSnapshot,
   InputState,
+  isRaidExclusiveFighter,
   MAX_FIGHTER_LEVEL,
   PackTierConfig,
   PersistentStats,
@@ -214,9 +215,10 @@ function rollRarity(odds: Record<Rarity, number>): Rarity {
 }
 
 function pullFighterFromPack(tier: PackTierConfig): FighterConfig {
+  const packPool = FIGHTERS.filter((f) => !isRaidExclusiveFighter(f.id));
   const targetRarity = rollRarity(tier.odds);
-  let pool = FIGHTERS.filter((f) => f.rarity === targetRarity);
-  if (pool.length === 0) pool = FIGHTERS;
+  let pool = packPool.filter((f) => f.rarity === targetRarity);
+  if (pool.length === 0) pool = packPool;
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
@@ -784,7 +786,13 @@ export default function App() {
                 ? 'naruto'
                 : raidId === 'shibuya_incident'
                   ? 'kenjaku'
-                  : 'megumi';
+                  : raidId === 'final_valley'
+                    ? 'madara'
+                    : raidId === 'rabbit_goddess'
+                      ? 'kaguya'
+                      : raidId === 'destruction_of_konoha'
+                        ? 'pain'
+                        : 'megumi';
           const raidBossName =
             raidId === 'arising_igris'
               ? 'COMMANDER IGRIS'
@@ -792,7 +800,13 @@ export default function App() {
                 ? 'KURAMA BOSS'
                 : raidId === 'shibuya_incident'
                   ? 'SHIBUYA CURSES'
-                  : 'MAHORAGA BOSS';
+                  : raidId === 'final_valley'
+                    ? 'TEN-TAILS MADARA'
+                    : raidId === 'rabbit_goddess'
+                      ? 'KAGUYA OTSUTSUKI'
+                      : raidId === 'destruction_of_konoha'
+                        ? 'SIX PATHS OF PAIN'
+                        : 'MAHORAGA BOSS';
 
           const nextNet: ActiveOnlineMatch = {
             roomCode: msg.room.roomCode,
@@ -1552,7 +1566,9 @@ export default function App() {
               ? 'madara'
               : raidId === 'rabbit_goddess'
                 ? 'kaguya'
-                : 'megumi';
+                : raidId === 'destruction_of_konoha'
+                  ? 'pain'
+                  : 'megumi';
     setSoloRaidId(raidId);
     setP1Id(chosen);
     setP2Id(bossFighter);

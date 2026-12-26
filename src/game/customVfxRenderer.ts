@@ -1795,6 +1795,262 @@ export function drawCustomProjectile(
       return true;
     }
 
+    case 'almightyPush':
+    case 'superAlmightyPush': {
+      const isSuper = p.kind === 'superAlmightyPush';
+      const prog = Math.min(1, 1 - p.life / Math.max(1, p.maxLife));
+      const maxR = isSuper ? 220 : 108;
+      const rad = 16 + prog * maxR;
+      ctx.save();
+      ctx.translate(rx, ry);
+      ctx.globalAlpha = Math.max(0, 1 - prog * 0.85);
+      ctx.strokeStyle = isSuper ? '#f3e8ff' : '#e9d5ff';
+      ctx.lineWidth = isSuper ? 10 : 6;
+      ctx.beginPath();
+      ctx.arc(0, 0, rad, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = '#a855f7';
+      ctx.lineWidth = isSuper ? 18 : 10;
+      ctx.beginPath();
+      ctx.arc(0, 0, rad * 0.82, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = isSuper ? 'rgba(168, 85, 247, 0.25)' : 'rgba(192, 132, 252, 0.2)';
+      ctx.beginPath();
+      ctx.arc(0, 0, rad * 0.78, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      return true;
+    }
+
+    case 'universalPull': {
+      const prog = Math.min(1, 1 - p.life / Math.max(1, p.maxLife));
+      const rad = Math.max(12, 82 * (1 - prog * 0.65));
+      ctx.save();
+      ctx.translate(rx, ry);
+      ctx.strokeStyle = '#c084fc';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, 0, rad, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = '#f3e8ff';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 6; i++) {
+        const a = t * 0.25 + (i * Math.PI) / 3;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * (rad + 14), Math.sin(a) * (rad + 14));
+        ctx.lineTo(Math.cos(a) * 8, Math.sin(a) * 8);
+        ctx.stroke();
+      }
+      ctx.restore();
+      return true;
+    }
+
+    case 'multiHeadedDog':
+    case 'animalRhinoCharge': {
+      const dir = p.vx >= 0 ? 1 : -1;
+      const isRhino = p.kind === 'animalRhinoCharge';
+      ctx.save();
+      ctx.translate(rx, ry);
+      ctx.scale(dir, 1);
+      if (isRhino) {
+        ctx.fillStyle = '#57534e';
+        ctx.beginPath();
+        ctx.roundRect(-28, -18, 52, 34, 8);
+        ctx.fill();
+        ctx.fillStyle = '#78716c';
+        ctx.beginPath();
+        ctx.arc(24, -4, 14, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#f8fafc';
+        ctx.beginPath();
+        ctx.moveTo(30, -8);
+        ctx.lineTo(50, -24);
+        ctx.lineTo(36, 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#c084fc';
+        ctx.fillRect(26, -8, 5, 4);
+      } else {
+        ctx.fillStyle = '#4c1d95';
+        ctx.beginPath();
+        ctx.roundRect(-24, -14, 42, 26, 7);
+        ctx.fill();
+        ctx.fillStyle = '#6b21a8';
+        ctx.beginPath();
+        ctx.arc(18, -12, 11, 0, Math.PI * 2);
+        ctx.arc(22, 4, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#e9d5ff';
+        ctx.fillRect(19, -15, 4, 3);
+        ctx.fillRect(23, 1, 4, 3);
+        ctx.strokeStyle = '#d8b4fe';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(-22, -6);
+        ctx.lineTo(-34, -14 + Math.sin(t * 0.5) * 6);
+        ctx.stroke();
+      }
+      ctx.restore();
+      return true;
+    }
+
+    case 'chakraRodCombo': {
+      ctx.save();
+      ctx.translate(rx, ry);
+      ctx.strokeStyle = '#09090b';
+      ctx.lineWidth = 6;
+      for (let i = 0; i < 4; i++) {
+        const ang = -0.6 + i * 0.4 + Math.sin(t * 0.35 + i) * 0.12;
+        ctx.beginPath();
+        ctx.moveTo(-24 * Math.cos(ang), -24 * Math.sin(ang));
+        ctx.lineTo(30 * Math.cos(ang), 30 * Math.sin(ang));
+        ctx.stroke();
+      }
+      ctx.strokeStyle = '#c084fc';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 26, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      return true;
+    }
+
+    case 'asuraMissile': {
+      const dir = p.vx >= 0 ? 1 : -1;
+      ctx.save();
+      ctx.translate(rx, ry);
+      ctx.scale(dir, 1);
+      ctx.fillStyle = 'rgba(251, 146, 60, 0.72)';
+      ctx.beginPath();
+      ctx.ellipse(-18, 0, 10 + Math.sin(t * 0.9) * 3, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(-10, -5, 20, 10);
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.moveTo(10, -5);
+      ctx.lineTo(20, 0);
+      ctx.lineTo(10, 5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      return true;
+    }
+
+    case 'pretaBarrier': {
+      ctx.save();
+      ctx.translate(rx, ry);
+      ctx.fillStyle = 'rgba(168, 85, 247, 0.28)';
+      ctx.beginPath();
+      ctx.arc(0, 0, 38 + Math.sin(t * 0.3) * 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#e9d5ff';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 38 + Math.sin(t * 0.3) * 3, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      return true;
+    }
+
+    case 'humanSoulRip': {
+      ctx.save();
+      ctx.translate(rx, ry);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = 'rgba(192, 132, 252, 0.65)';
+      ctx.beginPath();
+      ctx.arc(0, 0, 22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#67e8f9';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-22, 0);
+      ctx.quadraticCurveTo(0, -28 + Math.sin(t * 0.4) * 8, 22, 0);
+      ctx.stroke();
+      ctx.restore();
+      return true;
+    }
+
+    case 'chibakuTensei': {
+      const prog = Math.min(1, 1 - p.life / Math.max(1, p.maxLife));
+      const rad = 18 + prog * 48;
+      ctx.save();
+      ctx.translate(rx, ry);
+      // Black gravity core + orbiting shattered boulders
+      ctx.fillStyle = '#09090b';
+      ctx.beginPath();
+      ctx.arc(0, 0, rad * 0.62, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#c084fc';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, rad * 0.72, 0, Math.PI * 2);
+      ctx.stroke();
+      for (let i = 0; i < 8; i++) {
+        const a = t * 0.16 + (i * Math.PI) / 4;
+        ctx.fillStyle = i % 2 === 0 ? '#64748b' : '#475569';
+        ctx.fillRect(Math.cos(a) * rad - 8, Math.sin(a) * rad - 8, 16, 16);
+      }
+      ctx.restore();
+      return true;
+    }
+
+    case 'kingOfHellRevival': {
+      ctx.save();
+      ctx.translate(rx, ry);
+      ctx.fillStyle = 'rgba(22, 163, 74, 0.25)';
+      ctx.beginPath();
+      ctx.arc(0, 0, 56, 0, Math.PI * 2);
+      ctx.fill();
+      // Towering demonic King of Hell mask
+      ctx.fillStyle = '#3b0764';
+      ctx.beginPath();
+      ctx.roundRect(-30, -42, 60, 66, 14);
+      ctx.fill();
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(-20, -24, 12, 8);
+      ctx.fillRect(8, -24, 12, 8);
+      ctx.fillStyle = '#4ade80';
+      ctx.fillRect(-14, 0, 28, 14);
+      ctx.restore();
+      return true;
+    }
+
+    case 'asuraLaserCannon': {
+      const dir = p.vx >= 0 ? 1 : -1;
+      ctx.save();
+      ctx.translate(rx, ry);
+      ctx.scale(dir, 1);
+      ctx.globalCompositeOperation = 'lighter';
+      const hw = p.w * 0.5;
+      ctx.fillStyle = 'rgba(147, 51, 234, 0.72)';
+      ctx.fillRect(-hw, -p.h * 0.5, p.w, p.h);
+      ctx.fillStyle = '#f3e8ff';
+      ctx.fillRect(-hw, -p.h * 0.26, p.w, p.h * 0.52);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-hw, -p.h * 0.1, p.w, p.h * 0.2);
+      ctx.restore();
+      return true;
+    }
+
+    case 'sixPathsCataclysm': {
+      ctx.save();
+      ctx.translate(rx, ry);
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = -2; i <= 2; i++) {
+        const ox = i * 44;
+        const oy = Math.sin(t * 0.4 + i) * 14;
+        ctx.fillStyle = 'rgba(168, 85, 247, 0.52)';
+        ctx.fillRect(ox - 12, oy - 38, 24, 72);
+        ctx.fillStyle = '#e9d5ff';
+        ctx.beginPath();
+        ctx.arc(ox, oy - 44, 10, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+      return true;
+    }
+
     default:
       return false;
   }

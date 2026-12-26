@@ -1091,6 +1091,43 @@ export const AWAKENED_ULTIMATES: Record<FighterId, FighterDualUltimates> = {
       detail: '310 catastrophic AoE · huge sphere',
     },
   },
+
+  pain: {
+    form1: {
+      name: 'Super Almighty Push',
+      shortLabel: 'Super Push',
+      roleLabel: 'ULTIMATE',
+      cooldownFrames: 340,
+      accent: '#a855f7',
+      bright: '#f3e8ff',
+      skyTop: '#0d041a',
+      skyBottom: '#3b0764',
+      ultStyle: 'cruel_sun_ult',
+      damage: 215,
+      chipDamage: 48,
+      stunFrames: 52,
+      description:
+        'Charges briefly and unleashes a massive screen-wide gravity shockwave that launches enemies across the stage!',
+      detail: 'Screen-wide gravity launch',
+    },
+    form2: {
+      name: 'Six Paths Cataclysm',
+      shortLabel: 'Six Paths',
+      roleLabel: 'ULTIMATE',
+      cooldownFrames: 450,
+      accent: '#9333ea',
+      bright: '#fae8ff',
+      skyTop: '#080212',
+      skyBottom: '#4c1d95',
+      ultStyle: 'cruel_sun_ult',
+      damage: 295,
+      chipDamage: 60,
+      stunFrames: 58,
+      description:
+        'All Six Paths rush the screen simultaneously in a devastating full-arena combo finisher!',
+      detail: '295 AoE · 6-Path rush finisher',
+    },
+  },
 };
 
 export function getAwakenedUltimate(id: FighterId, formLevel: 0 | 1 | 2 | 3): AwakenedUltimateSpec | null {

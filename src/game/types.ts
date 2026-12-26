@@ -10,9 +10,15 @@ export type RaidId =
   | 'taming_kurama'
   | 'shibuya_incident'
   | 'final_valley'
-  | 'rabbit_goddess';
+  | 'rabbit_goddess'
+  | 'destruction_of_konoha';
 
-export type TitleId = 'special_grade' | 'progenitor_of_chakra' | 'rogue_ninja' | 'divine_general';
+export type TitleId =
+  | 'special_grade'
+  | 'progenitor_of_chakra'
+  | 'rogue_ninja'
+  | 'divine_general'
+  | 'god_of_amegakure';
 
 export type TokenId = 'six_paths_seal';
 
@@ -79,6 +85,14 @@ export const TITLES: Record<TitleId, TitleConfig> = {
     bg: 'rgba(66, 32, 6, 0.92)',
     border: '#facc15',
     sourceLabel: 'Redeem code "MAHORAGA"',
+  },
+  god_of_amegakure: {
+    id: 'god_of_amegakure',
+    label: 'GOD OF AMEGAKURE',
+    color: '#e9d5ff',
+    bg: 'rgba(59, 7, 100, 0.94)',
+    border: '#a855f7',
+    sourceLabel: 'Clear "The Destruction of Konoha" 3-Phase Raid',
   },
 };
 
@@ -293,18 +307,58 @@ export const RAIDS: Record<RaidId, RaidConfig> = {
     border: 'border-rose-400/85',
     bgGradient: 'from-[#2c0618] via-[#1b0b2b] to-[#090814]',
   },
+  destruction_of_konoha: {
+    id: 'destruction_of_konoha',
+    title: 'The Destruction of Konoha',
+    subtitle: 'P1: Asura & Animal Path · P2: Deva Path Pain · P3: Emaciated Nagato',
+    stageId: 'crater',
+    phase1Title: 'Asura & Animal Path',
+    phase2Title: 'Deva Path Pain',
+    phase3Title: 'Emaciated Nagato',
+    description:
+      'Any fighter can join! Defeat the Asura Path missile barrage and Animal Path charging beasts together, survive Deva Path Pain’s Almighty Push & Universal Pull, then overcome Emaciated Nagato wielding all Six Paths at once!',
+    requiredFighter: null,
+    maxPlayers: 3,
+    rewardId: null,
+    unlockFighterId: 'pain',
+    unlockTitleId: 'god_of_amegakure',
+    rewardLabel: 'Pain (Deva Path) + "God of Amegakure" Title',
+    rewardBadge: 'ANY FIGHTER · RAID ONLY',
+    accent: '#a855f7',
+    border: 'border-purple-400/85',
+    bgGradient: 'from-[#230a2e] via-[#150c20] to-[#1a090d]',
+  },
 };
+
+/**
+ * Automatically derived map of every fighter unlocked via a Raid.
+ * Raid-exclusive fighters can NEVER be pulled from packs—only earned by clearing their raid.
+ */
+export const RAID_EXCLUSIVE_FIGHTERS: Partial<Record<FighterId, RaidConfig>> = Object.values(
+  RAIDS
+).reduce<Partial<Record<FighterId, RaidConfig>>>((acc, raid) => {
+  if (raid.unlockFighterId) acc[raid.unlockFighterId] = raid;
+  return acc;
+}, {});
+
+export function getRaidForFighter(id: FighterId): RaidConfig | null {
+  return RAID_EXCLUSIVE_FIGHTERS[id] ?? null;
+}
+
+export function isRaidExclusiveFighter(id: FighterId): boolean {
+  return id in RAID_EXCLUSIVE_FIGHTERS;
+}
 
 export const MAX_FIGHTER_LEVEL = 15;
 export const FORM1_UNLOCK_LEVEL = 5;
 export const FORM2_UNLOCK_LEVEL = 10;
 
 export function getForm1UnlockLevel(id: FighterId): number {
-  return id === 'kenjaku' || id === 'kaguya' ? 8 : FORM1_UNLOCK_LEVEL;
+  return id === 'kenjaku' || id === 'kaguya' || id === 'pain' ? 8 : FORM1_UNLOCK_LEVEL;
 }
 
 export function getForm2UnlockLevel(id: FighterId): number {
-  return id === 'kenjaku' || id === 'kaguya' ? 15 : FORM2_UNLOCK_LEVEL;
+  return id === 'kenjaku' || id === 'kaguya' || id === 'pain' ? 15 : FORM2_UNLOCK_LEVEL;
 }
 
 export function getLevelUpgradeCost(currentLevel: number): number {
@@ -388,7 +442,8 @@ export type FighterId =
   | 'rengoku'
   | 'escanor'
   | 'kenjaku'
-  | 'kaguya';
+  | 'kaguya'
+  | 'pain';
 
 export type Rarity = 'common' | 'rare' | 'epic' | 'legendary' | 'mythic';
 
@@ -864,7 +919,10 @@ export interface FighterRuntime {
     | 'susanoo_kurama'
     | 'black_zetsu'
     | 'kaguya_boss'
-    | 'rabbit_beast';
+    | 'rabbit_beast'
+    | 'asura_path'
+    | 'pain_deva'
+    | 'nagato_six_paths';
   comboCount: number;
   comboDamage: number;
   comboTimer: number;
@@ -895,7 +953,17 @@ export interface FighterRuntime {
 
 export interface RaidMinion {
   id: number;
-  kind?: 'knight' | 'jogo' | 'hanami' | 'mahito_minion' | 'cursed_spirit' | 'white_zetsu';
+  kind?:
+    | 'knight'
+    | 'jogo'
+    | 'hanami'
+    | 'mahito_minion'
+    | 'cursed_spirit'
+    | 'white_zetsu'
+    | 'asura_path'
+    | 'animal_path'
+    | 'konoha_rhino'
+    | 'konoha_hound';
   name?: string;
   isBoss?: boolean;
   x: number;
@@ -1039,7 +1107,20 @@ export interface Projectile {
     | 'lavaWorldEruption'
     | 'kaguyaGravityCrush'
     | 'godTreeRoots'
-    | 'expansiveTso';
+    | 'expansiveTso'
+    | 'almightyPush'
+    | 'universalPull'
+    | 'multiHeadedDog'
+    | 'chakraRodCombo'
+    | 'asuraMissile'
+    | 'pretaBarrier'
+    | 'humanSoulRip'
+    | 'superAlmightyPush'
+    | 'chibakuTensei'
+    | 'kingOfHellRevival'
+    | 'asuraLaserCannon'
+    | 'sixPathsCataclysm'
+    | 'animalRhinoCharge';
   x: number;
   y: number;
   originX: number;
@@ -1448,7 +1529,10 @@ export interface HudSnapshot {
       | 'susanoo_kurama'
       | 'black_zetsu'
       | 'kaguya_boss'
-      | 'rabbit_beast';
+      | 'rabbit_beast'
+      | 'asura_path'
+      | 'pain_deva'
+      | 'nagato_six_paths';
     statusBadges: Array<{ label: string; color: string; bg: string }>;
     accent: string;
   };

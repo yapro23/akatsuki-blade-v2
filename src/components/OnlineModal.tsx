@@ -17,7 +17,17 @@ import {
   X,
 } from 'lucide-react';
 import { FIGHTERS, getFighterConfig } from '../game/fighters';
-import { FighterId, RaidId, RAIDS, StageId, STAGES, TITLES, TokenId, TOKENS } from '../game/types';
+import {
+  FighterId,
+  getRaidForFighter,
+  RaidId,
+  RAIDS,
+  StageId,
+  STAGES,
+  TITLES,
+  TokenId,
+  TOKENS,
+} from '../game/types';
 import { OnlineRoomState } from '../online/netTypes';
 import {
   FriendRequestDoc,
@@ -659,7 +669,7 @@ export function OnlineHubModal({
                           </button>
                           <span className="text-xs text-stone-400">
                             {room.kind === 'raid'
-                              ? `${room.players.filter(Boolean).length}/3 Raiders · Reward: ${RAIDS[room.raidId ?? 'taming_mahoraga'].rewardLabel}`
+                              ? `${room.players.filter(Boolean).length}/${RAIDS[room.raidId ?? 'taming_mahoraga'].maxPlayers ?? 3} Raiders · Reward: ${RAIDS[room.raidId ?? 'taming_mahoraga'].rewardLabel}`
                               : room.players[1]
                                 ? 'Both fighters joined — ready up!'
                                 : 'Waiting for opponent…'}
@@ -861,7 +871,16 @@ export function OnlineHubModal({
                                       ? 'bg-[#2a173d] border-amber-300 text-white cursor-pointer'
                                       : 'bg-[#150e1f] border-white/15 text-stone-300 hover:border-white/40 cursor-pointer'
                                 }`}
-                                title={owned ? `${f.name} (LV ${lv})` : `Unlock ${f.name} in Packs`}
+                                title={
+                                  owned
+                                    ? `${f.name} (LV ${lv})`
+                                    : (() => {
+                                        const raid = getRaidForFighter(f.id);
+                                        return raid
+                                          ? `Raid Only: Clear "${raid.title}" to unlock ${f.name}`
+                                          : `Unlock ${f.name} in Packs`;
+                                      })()
+                                }
                               >
                                 <div className="relative w-8 h-8 border border-white/25 bg-black overflow-hidden shrink-0">
                                   <PixelCanvasPortrait

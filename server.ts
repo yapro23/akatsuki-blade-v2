@@ -37,10 +37,17 @@ const ALLOWED_FIGHTERS = new Set([
   'escanor',
   'kenjaku',
   'kaguya',
+  'pain',
 ]);
 const ALLOWED_STAGES = new Set(['shrine', 'bamboo', 'bridge', 'mirror', 'wisteria', 'crater']);
 const ALLOWED_EXTRAS = new Set(['summon_mahoraga', 'summon_igris', 'kurama_link_mode']);
-const ALLOWED_TITLES = new Set(['special_grade', 'progenitor_of_chakra', 'rogue_ninja', 'divine_general']);
+const ALLOWED_TITLES = new Set([
+  'special_grade',
+  'progenitor_of_chakra',
+  'rogue_ninja',
+  'divine_general',
+  'god_of_amegakure',
+]);
 const ALLOWED_RAIDS = new Set([
   'taming_mahoraga',
   'arising_igris',
@@ -48,6 +55,7 @@ const ALLOWED_RAIDS = new Set([
   'shibuya_incident',
   'final_valley',
   'rabbit_goddess',
+  'destruction_of_konoha',
 ]);
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -77,7 +85,8 @@ type ServerRaidId =
   | 'taming_kurama'
   | 'shibuya_incident'
   | 'final_valley'
-  | 'rabbit_goddess';
+  | 'rabbit_goddess'
+  | 'destruction_of_konoha';
 
 interface Room {
   code: string;

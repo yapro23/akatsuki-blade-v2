@@ -460,6 +460,7 @@ const BODY_PROFILES: Record<FighterId, BodyProfile> = {
   mahoraga: { shoulderW: 12.0, waistW: 7.0, torsoH: 15.0, armR: 4.6, legR: 5.2, hipY: -25, jawW: 6.8, neckW: 3.8, stance: 'heavy' },
   kenjaku:  { shoulderW: 9.8,  waistW: 5.8, torsoH: 14.0, armR: 3.6, legR: 4.6, hipY: -24, jawW: 6.0, neckW: 3.0, stance: 'aloof', baggyLegs: true },
   kaguya:   { shoulderW: 8.6,  waistW: 5.0, torsoH: 14.2, armR: 2.9, legR: 4.0, hipY: -24, jawW: 5.2, neckW: 2.5, stance: 'aloof', baggyLegs: true },
+  pain:     { shoulderW: 9.8,  waistW: 5.6, torsoH: 14.4, armR: 3.5, legR: 4.5, hipY: -24, jawW: 5.9, neckW: 3.0, stance: 'aloof', baggyLegs: true },
 };
 
 function getBodyProfile(id: FighterId): BodyProfile {
@@ -1408,6 +1409,29 @@ function drawHeadAndHair(
     // Pale Byakugan eyes (red in Form 2!)
     px(ctx, cx + 0.2, cy - 3.6, 2.6, 1.6, formLevel >= 2 ? '#ef4444' : '#e9d5ff');
     px(ctx, cx + 4.0, cy - 3.6, 2.2, 1.6, formLevel >= 2 ? '#ef4444' : '#e9d5ff');
+  } else if (id === 'pain') {
+    // Spiky orange Deva Path hair (crimson Nagato tint in Final Form!)
+    const hBase = formLevel >= 2 ? '#991b1b' : '#ea580c';
+    const hHi = formLevel >= 2 ? '#f87171' : '#fb923c';
+    drawFilledCirclePx(ctx, cx - 0.5, cy - 8.5, 7.6, hBase);
+    drawSpikeLock(ctx, cx - 5, cy - 11, cx - 12, cy - 16, 3.8, hBase, hHi, '#09090b');
+    drawSpikeLock(ctx, cx - 1, cy - 13, cx - 2, cy - 21, 4.0, hBase, hHi, '#09090b');
+    drawSpikeLock(ctx, cx + 3, cy - 12, cx + 9, cy - 19, 3.8, hBase, hHi, '#09090b');
+    drawSpikeLock(ctx, cx + 5, cy - 8, cx + 11, cy - 11, 3.0, hBase, hHi, '#09090b');
+    drawSpikeLock(ctx, cx - 4, cy - 6, cx - 11, cy - 4, 3.2, hBase, hHi, '#09090b');
+    // Headband plate with Amegakure rain lines (scratched out)
+    px(ctx, cx - 5.5, cy - 9.2, 12.2, 2.8, '#1e293b');
+    px(ctx, cx - 3.2, cy - 8.9, 7.8, 2.1, '#94a3b8');
+    drawLinePixels(ctx, cx - 3.0, cy - 7.8, cx + 4.4, cy - 7.8, 0.9, '#09090b');
+    // Iconic purple Rinnegan eyes
+    drawFilledCirclePx(ctx, cx + 1.5, cy - 3.2, 1.7, '#c084fc');
+    drawFilledCirclePx(ctx, cx + 1.5, cy - 3.2, 0.7, '#09090b');
+    drawFilledCirclePx(ctx, cx + 4.8, cy - 3.2, 1.5, '#c084fc');
+    drawFilledCirclePx(ctx, cx + 4.8, cy - 3.2, 0.6, '#09090b');
+    // Black chakra rod facial piercings on nose & chin
+    px(ctx, cx + 2.8, cy - 1.4, 2.2, 0.9, '#09090b');
+    px(ctx, cx + 1.2, cy + 0.6, 0.9, 1.4, '#09090b');
+    px(ctx, cx + 3.6, cy + 0.8, 0.9, 1.3, '#09090b');
   }
 }
 
@@ -2017,6 +2041,17 @@ function drawFighterPoseToBuffer(
       drawFilledCirclePx(ctx, shoulderX + ti * 3.0, shoulderY + 3.2 + (2 - Math.abs(ti)) * 0.5, 1.25, '#09090b');
     }
     px(ctx, hipX - ww - 2, hipY - 1, ww * 2 + 4, 2.8, formLevel >= 2 ? '#7e22ce' : '#1e1b4b');
+  } else if (id === 'pain') {
+    // Iconic black Akatsuki cloak with high upturned collar & crimson clouds!
+    drawQuadPx(ctx, shoulderX - sw, shoulderY - 5, shoulderX + sw, shoulderY - 5, hipX + ww + 4, hipY + 9, hipX - ww - 4, hipY + 9, '#030712');
+    drawQuadPx(ctx, shoulderX - sw + 1, shoulderY - 3, shoulderX + sw - 1, shoulderY - 3, hipX + ww + 3, hipY + 8, hipX - ww - 3, hipY + 8, '#111827');
+    // High red-lined Akatsuki collar
+    drawLinePixels(ctx, shoulderX - sw + 0.5, shoulderY - 4.5, shoulderX + sw - 0.5, shoulderY - 4.5, 2.2, '#dc2626');
+    drawLinePixels(ctx, shoulderX + 0.5, shoulderY - 3, hipX + 0.5, hipY + 8, 1.2, '#dc2626');
+    // Red Akatsuki clouds with white trim
+    drawFilledCirclePx(ctx, shoulderX - 3.5, shoulderY + 4.5, 2.1, '#ef4444');
+    drawFilledCirclePx(ctx, shoulderX + 3.8, shoulderY + 10.5, 2.0, '#ef4444');
+    drawFilledCirclePx(ctx, shoulderX - 2.0, shoulderY + 14.0, 1.7, '#dc2626');
   } else if (id === 'naruto') {
     if (klmOn) {
       // Iconic Kurama Link Mode golden-yellow chest + crisp black open-cloak seals & 6 magatama collar!
@@ -2592,6 +2627,40 @@ export function drawFighter(
       ctx.stroke();
     }
     ctx.restore();
+  } else if (config.id === 'pain' && state !== 'ko') {
+    ctx.save();
+    ctx.translate(rx, ry - 30);
+    if (formLevel >= 2) {
+      // Intense purple Rinnegan lightning + orbiting Planetary Devastation boulders!
+      drawFilledCirclePx(ctx, 0, 0, 29 + Math.sin(nowT * 0.16) * 4, 'rgba(147, 51, 234, 0.32)');
+      for (let i = 0; i < 5; i++) {
+        const ang = nowT * 0.12 + (i * Math.PI * 2) / 5;
+        const bx = Math.cos(ang) * 28;
+        const by = Math.sin(ang) * 14 - 4;
+        drawFilledCirclePx(ctx, bx, by, 3.6, '#475569');
+        drawFilledCirclePx(ctx, bx - 0.8, by - 0.8, 1.5, '#cbd5e1');
+      }
+      for (let i = 0; i < 3; i++) {
+        const lx = Math.sin(nowT * 0.6 + i * 2.1) * 22;
+        const ly = Math.cos(nowT * 0.5 + i * 1.9) * 20;
+        drawLinePixels(ctx, lx, ly, lx + Math.sin(nowT * 2 + i) * 9, ly - 8, 1.4, '#e9d5ff');
+      }
+    } else if (formLevel === 1) {
+      // Spectral silhouettes of the other Paths flanking Pain with Rinnegan aura!
+      ctx.globalAlpha = 0.34;
+      for (const s of [-20, 20]) {
+        drawQuadPx(ctx, s - 6, -12, s + 6, -12, s + 7, 18, s - 7, 18, '#7e22ce');
+        drawFilledCirclePx(ctx, s, -17, 5.2, '#a855f7');
+        px(ctx, s - 2, -18, 4, 1.5, '#f3e8ff');
+      }
+      ctx.globalAlpha = 0.65;
+      ctx.strokeStyle = '#c084fc';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(0, 14, 24, 7, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
   } else if (config.id === 'killua' && state !== 'ko') {
     // Faint electric Godspeed sparks around feet
     ctx.save();
@@ -2943,6 +3012,14 @@ export function drawFighter(
     ctx.scale(facing * 1.38, 1.38);
     if (flashFrames > 0 && flashFrames % 2 === 0) ctx.globalAlpha = 0.68;
     drawRabbitBeastFigure(ctx, tNow, atkProgOrZero(state, stateFrame));
+    ctx.restore();
+  } else if (fighter.visualVariant === 'nagato_six_paths') {
+    const tNow = performance.now() * 0.06;
+    ctx.save();
+    ctx.translate(rx, ry - 4);
+    ctx.scale(facing * 1.24, 1.24);
+    if (flashFrames > 0 && flashFrames % 2 === 0) ctx.globalAlpha = 0.68;
+    drawNagatoWalkerFigure(ctx, tNow, atkProgOrZero(state, stateFrame));
     ctx.restore();
   } else {
     // Standard 25 anime legends sculpted sprite pipeline
@@ -4585,6 +4662,13 @@ export function drawPixelPortrait(
     drawFilledCirclePx(ctx, 22, 54, 3.2, '#09090b');
     drawFilledCirclePx(ctx, 32, 57, 3.2, '#09090b');
     drawFilledCirclePx(ctx, 42, 54, 3.2, '#09090b');
+  } else if (fighterId === 'pain') {
+    // Akatsuki high red-lined cloak with red clouds
+    drawQuadPx(ctx, 4, 42, 60, 42, 62, 64, 2, 64, '#030712');
+    drawQuadPx(ctx, 10, 44, 54, 44, 56, 64, 8, 64, '#111827');
+    drawLinePixels(ctx, 10, 43, 54, 43, 4.5, '#dc2626');
+    drawFilledCirclePx(ctx, 20, 56, 4.2, '#ef4444');
+    drawFilledCirclePx(ctx, 44, 58, 3.8, '#ef4444');
   } else {
     drawTriPx(ctx, 23, 46, 41, 46, 32, 60, p.skin);
   }
@@ -4917,6 +5001,25 @@ export function drawPixelPortrait(
     drawFilledCirclePx(ctx, 32, 21, 4.2, '#09090b');
     drawFilledCirclePx(ctx, 32, 21, 3.1, '#ef4444');
     px(ctx, 31, 20, 2, 2, '#09090b');
+  } else if (fighterId === 'pain') {
+    // Orange spiky Deva Path hair, slashed Amegakure headband, Rinnegan & facial rods
+    drawFilledCirclePx(ctx, 32, 14, 15.5, '#ea580c');
+    drawSpikeLock(ctx, 17, 17, 8, 2, 6, '#ea580c', '#fb923c', '#09090b');
+    drawSpikeLock(ctx, 30, 12, 28, -2, 6.5, '#ea580c', '#fb923c', '#09090b');
+    drawSpikeLock(ctx, 42, 15, 56, 3, 6, '#ea580c', '#fb923c', '#09090b');
+    // Headband plate with rain symbol slashed through
+    px(ctx, 16, 16, 32, 6, '#1e293b');
+    px(ctx, 23, 17, 18, 4.5, '#94a3b8');
+    drawLinePixels(ctx, 24, 19.2, 40, 19.2, 1.5, '#09090b');
+    // Purple Rinnegan rings
+    drawFilledCirclePx(ctx, 25, 27, 3.6, '#c084fc');
+    drawFilledCirclePx(ctx, 25, 27, 1.4, '#09090b');
+    drawFilledCirclePx(ctx, 39, 27, 3.6, '#c084fc');
+    drawFilledCirclePx(ctx, 39, 27, 1.4, '#09090b');
+    // Black chakra rod piercings
+    px(ctx, 28, 32, 8, 2, '#09090b');
+    px(ctx, 25, 38, 2.5, 4, '#09090b');
+    px(ctx, 36.5, 38, 2.5, 4, '#09090b');
   }
 
   ctx.restore();
@@ -5252,6 +5355,52 @@ export function drawShibuyaEntity(
     // Wooden root gauntlet strike
     const ext = m.state === 'swing' ? 16 : 3;
     drawTaperedLimbPx(ctx, 12, -36 + bob, 22 + ext, -28 + bob, 5.5, 4.0, '#14532d', '#4ade80', '#09090b');
+  } else if (kind === 'asura_path') {
+    const tNow = performance.now() * 0.06;
+    // Asura Path — bald mechanical puppet in Akatsuki cloak with missile arm!
+    drawQuadPx(ctx, -12, -48 + bob, 12, -48 + bob, 15, -2 + bob, -15, -2 + bob, flash ? '#ffffff' : '#111827');
+    drawLinePixels(ctx, -11, -46 + bob, 11, -46 + bob, 2.5, '#dc2626');
+    drawFilledCirclePx(ctx, -4, -30 + bob, 2.6, '#ef4444');
+    drawFilledCirclePx(ctx, 4, -20 + bob, 2.4, '#ef4444');
+    // Bald puppet head with Rinnegan
+    drawFilledCirclePx(ctx, 0, -56 + bob, 7.2, flash ? '#ffffff' : '#d6d3d1');
+    px(ctx, 1, -57 + bob, 2.6, 1.8, '#c084fc');
+    px(ctx, -4, -57 + bob, 2.2, 1.8, '#c084fc');
+    // Mechanical rocket launcher arm & serrated tail
+    const ext = m.state === 'swing' ? 10 : 2;
+    drawQuadPx(ctx, 10, -40 + bob, 22 + ext, -43 + bob, 22 + ext, -33 + bob, 10, -34 + bob, '#475569');
+    px(ctx, 21 + ext, -42 + bob, 3, 8, '#f97316');
+    drawLinePixels(ctx, -10, -18 + bob, -26, -34 + Math.sin(tNow * 0.25) * 6, 3.0, '#64748b');
+  } else if (kind === 'animal_path') {
+    const tNow = performance.now() * 0.06;
+    // Animal Path — orange-haired summoner in Akatsuki cloak with chakra rod!
+    drawQuadPx(ctx, -10, -46 + bob, 10, -46 + bob, 13, -2 + bob, -13, -2 + bob, flash ? '#ffffff' : '#111827');
+    drawLinePixels(ctx, -9, -44 + bob, 9, -44 + bob, 2.2, '#dc2626');
+    drawFilledCirclePx(ctx, 4, -28 + bob, 2.3, '#ef4444');
+    // Head + spiky orange bun hair
+    drawFilledCirclePx(ctx, 0, -54 + bob, 6.8, flash ? '#ffffff' : '#f3d7c3');
+    drawFilledCirclePx(ctx, -3, -61 + bob, 5.4, '#ea580c');
+    drawSpikeLock(ctx, -5, -58 + bob, -13, -52 + bob, 3.4, '#ea580c', '#fb923c');
+    px(ctx, 1.5, -55 + bob, 2.4, 1.6, '#c084fc');
+    // Purple summoning aura palm
+    drawFilledCirclePx(ctx, 14, -30 + bob, 4.5 + Math.sin(tNow * 0.2) * 1.5, 'rgba(168, 85, 247, 0.65)');
+  } else if (kind === 'konoha_rhino') {
+    // Giant charging armored Rinnegan rhinoceros!
+    drawQuadPx(ctx, -22, -26 + bob, 18, -26 + bob, 20, -4 + bob, -20, -4 + bob, flash ? '#ffffff' : '#57534e');
+    drawFilledCirclePx(ctx, 18, -19 + bob, 9.5, flash ? '#ffffff' : '#78716c');
+    // Giant ivory horn & Rinnegan eye + black chakra rods in back
+    drawSpikeLock(ctx, 22, -22 + bob, 35, -34 + bob, 4.2, '#e2e8f0', '#ffffff', '#09090b');
+    px(ctx, 19, -22 + bob, 2.8, 2.2, '#c084fc');
+    drawLinePixels(ctx, -8, -26 + bob, -10, -37 + bob, 2.0, '#09090b');
+    drawLinePixels(ctx, 2, -26 + bob, 4, -37 + bob, 2.0, '#09090b');
+  } else if (kind === 'konoha_hound') {
+    // Giant charging multi-headed Rinnegan hound!
+    drawQuadPx(ctx, -16, -20 + bob, 12, -20 + bob, 14, -4 + bob, -14, -4 + bob, flash ? '#ffffff' : '#4c1d95');
+    drawFilledCirclePx(ctx, 13, -24 + bob, 6.4, flash ? '#ffffff' : '#581c87');
+    drawFilledCirclePx(ctx, 16, -15 + bob, 5.4, flash ? '#ffffff' : '#6b21a8');
+    px(ctx, 14, -26 + bob, 2.4, 1.8, '#e9d5ff');
+    px(ctx, 17, -17 + bob, 2.2, 1.6, '#e9d5ff');
+    drawLinePixels(ctx, 17, -21 + bob, 24, -19 + bob, 2.2, '#f8fafc');
   } else if (kind === 'white_zetsu') {
     // White Zetsu ground-ambush clone!
     drawQuadPx(ctx, -7, -30 + bob, 7, -30 + bob, 6, -3 + bob, -6, -3 + bob, flash ? '#ffffff' : '#e2e8f0');
@@ -5274,15 +5423,30 @@ export function drawShibuyaEntity(
   }
   ctx.restore();
 
-  // Boss HP bar + label above Jogo & Hanami, mini HP bar for minions
+  // Boss HP bar + label above dual raid bosses, mini HP bar for minions
   const pct = Math.max(0, Math.min(1, m.hp / Math.max(1, m.maxHp)));
-  if (kind === 'jogo' || kind === 'hanami') {
-    const label = m.name ?? (kind === 'jogo' ? 'JOGO' : 'HANAMI');
-    const barW = 54;
+  if (kind === 'jogo' || kind === 'hanami' || kind === 'asura_path' || kind === 'animal_path') {
+    const label =
+      m.name ??
+      (kind === 'jogo'
+        ? 'JOGO'
+        : kind === 'hanami'
+          ? 'HANAMI'
+          : kind === 'asura_path'
+            ? 'ASURA PATH'
+            : 'ANIMAL PATH');
+    const barW = 58;
     const barY = ry - 82;
     ctx.fillStyle = 'rgba(2, 6, 23, 0.88)';
     ctx.fillRect(rx - barW / 2 - 1, barY - 1, barW + 2, 7);
-    ctx.fillStyle = kind === 'jogo' ? '#f97316' : '#22c55e';
+    ctx.fillStyle =
+      kind === 'jogo'
+        ? '#f97316'
+        : kind === 'hanami'
+          ? '#22c55e'
+          : kind === 'asura_path'
+            ? '#ef4444'
+            : '#a855f7';
     ctx.fillRect(rx - barW / 2, barY, Math.round(barW * pct), 5);
     ctx.font = 'bold 7px monospace';
     ctx.textAlign = 'center';
@@ -5292,7 +5456,8 @@ export function drawShibuyaEntity(
   } else {
     ctx.fillStyle = 'rgba(2, 6, 23, 0.8)';
     ctx.fillRect(rx - 13, ry - 46, 26, 4);
-    ctx.fillStyle = kind === 'white_zetsu' ? '#4ade80' : '#a855f7';
+    ctx.fillStyle =
+      kind === 'white_zetsu' ? '#4ade80' : kind === 'konoha_rhino' ? '#cbd5e1' : '#a855f7';
     ctx.fillRect(rx - 12, ry - 45, Math.round(24 * pct), 2);
   }
 }
@@ -5395,4 +5560,37 @@ function drawRabbitBeastFigure(ctx: CanvasRenderingContext2D, tNow: number, atkP
     drawLinePixels(ctx, 0, -28 + breathe, Math.cos(a) * len, -28 + Math.sin(a) * (len * 0.72), 4.0, i % 2 === 0 ? '#581c87' : '#09090b');
     drawFilledCirclePx(ctx, Math.cos(a) * len, -28 + Math.sin(a) * (len * 0.72), 3.2, '#f43f5e');
   }
+}
+
+function drawNagatoWalkerFigure(ctx: CanvasRenderingContext2D, tNow: number, atkProg: number) {
+  // Emaciated Nagato mounted inside his towering 6-legged mechanical walker with black chakra rods & purple aura!
+  const bob = Math.sin(tNow * 0.1) * 1.5;
+  drawFilledCirclePx(ctx, 0, -34 + bob, 32, 'rgba(147, 51, 234, 0.28)');
+  // Six mechanical steel walker legs
+  for (const s of [-1, 1]) {
+    drawLinePixels(ctx, s * 10, -22 + bob, s * 26, -12, 3.6, '#334155');
+    drawLinePixels(ctx, s * 26, -12, s * 29, 0, 3.0, '#64748b');
+    drawLinePixels(ctx, s * 8, -18 + bob, s * 18, -6, 2.8, '#475569');
+    drawLinePixels(ctx, s * 18, -6, s * 20, 0, 2.6, '#94a3b8');
+  }
+  // Mechanical throne chassis & back chakra-receiver rod array
+  drawQuadPx(ctx, -14, -44 + bob, 14, -44 + bob, 16, -16 + bob, -16, -16 + bob, '#1e293b');
+  drawLinePixels(ctx, -12, -44 + bob, -20, -68 + bob, 2.2, '#09090b');
+  drawLinePixels(ctx, -6, -44 + bob, -10, -72 + bob, 2.2, '#09090b');
+  drawLinePixels(ctx, 0, -44 + bob, 0, -74 + bob, 2.4, '#09090b');
+  drawLinePixels(ctx, 6, -44 + bob, 10, -72 + bob, 2.2, '#09090b');
+  drawLinePixels(ctx, 12, -44 + bob, 20, -68 + bob, 2.2, '#09090b');
+  // Emaciated Nagato torso (pale ribcage silhouette + red Uzumaki hair)
+  drawQuadPx(ctx, -6, -40 + bob, 6, -40 + bob, 5, -22 + bob, -5, -22 + bob, '#e2d5ca');
+  drawFilledCirclePx(ctx, 0, -48 + bob, 6.4, '#e2d5ca');
+  drawFilledCirclePx(ctx, -1, -52 + bob, 6.8, '#991b1b');
+  drawSpikeLock(ctx, -5, -52 + bob, -14, -40 + bob, 3.6, '#991b1b', '#dc2626', '#09090b');
+  px(ctx, 1, -49 + bob, 2.8, 1.8, '#c084fc');
+  px(ctx, -3, -49 + bob, 2.4, 1.8, '#c084fc');
+  // Orbiting purple Six Paths energy ring
+  ctx.strokeStyle = 'rgba(192, 132, 252, 0.72)';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.ellipse(0, -34 + bob, 26 + atkProg * 8, 9, tNow * 0.06, 0, Math.PI * 2);
+  ctx.stroke();
 }

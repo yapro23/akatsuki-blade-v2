@@ -3,6 +3,7 @@ import { ArrowLeft, Coins, PackageOpen, Sparkles, Swords } from 'lucide-react';
 import {
   FighterConfig,
   FighterId,
+  isRaidExclusiveFighter,
   PACK_TIERS,
   PackTierConfig,
   RARITY_META,
@@ -76,7 +77,10 @@ export function PackOpeningScreen({
   };
 
   const rarityInfo = result ? RARITY_META[result.fighter.rarity] : null;
-  const lockedCount = FIGHTERS.length - unlocked.length;
+  const packEligibleFighters = FIGHTERS.filter((f) => !isRaidExclusiveFighter(f.id));
+  const raidExclusiveNames = FIGHTERS.filter((f) => isRaidExclusiveFighter(f.id)).map((f) => f.name);
+  const packUnlockedCount = packEligibleFighters.filter((f) => unlocked.includes(f.id)).length;
+  const lockedCount = Math.max(0, packEligibleFighters.length - packUnlockedCount);
 
   return (
     <div className="relative h-full w-full flex flex-col bg-[#0e0814] text-[#f5efe6] overflow-y-auto">
@@ -98,7 +102,7 @@ export function PackOpeningScreen({
 
         <div className="flex items-center gap-5 text-sm">
           <span className="hidden sm:inline text-stone-300">
-            Roster {unlocked.length}/{FIGHTERS.length} · Opened {packsOpened}
+            Pack Pool {packUnlockedCount}/{packEligibleFighters.length} · Roster {unlocked.length}/{FIGHTERS.length} · Opened {packsOpened}
           </span>
           <div className="inline-flex items-center gap-1.5 font-mono-num font-bold text-amber-300">
             <Coins className="w-4 h-4" />
@@ -113,7 +117,7 @@ export function PackOpeningScreen({
           <div className="space-y-7">
             <div className="text-center max-w-xl mx-auto">
               <p className="font-pixel text-xs text-amber-300 tracking-[0.2em] mb-2">
-                {lockedCount > 0 ? `${lockedCount} Legends Left To Unlock` : `All ${FIGHTERS.length} Legends Unlocked`}
+                {lockedCount > 0 ? `${lockedCount} Pack Legends Left To Unlock` : `All ${packEligibleFighters.length} Pack Legends Unlocked`}
               </p>
               <h1 className="font-display text-4xl sm:text-5xl font-extrabold text-white tracking-wide">
                 Crack Open Anime Packs
@@ -121,6 +125,11 @@ export function PackOpeningScreen({
               <p className="text-stone-300 text-sm sm:text-base mt-1.5">
                 Pull Gojo, Sukuna, Toji, Madara, Vegeta, Zoro, Yuji, Yuta, Megumi, Itachi, Sasuke, Ichigo &amp; more. Duplicates refund bonus coins.
               </p>
+              {raidExclusiveNames.length > 0 && (
+                <p className="text-rose-300/90 text-xs mt-2 font-semibold">
+                  Raid-only fighters ({raidExclusiveNames.join(', ')}) cannot be pulled from packs — earn them by clearing their raids.
+                </p>
+              )}
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-stretch">

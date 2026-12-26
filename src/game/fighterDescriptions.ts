@@ -553,6 +553,24 @@ export const FIGHTER_GUIDES: Record<FighterId, FighterGuideData> = {
     ],
     domainNumbers: () => `310 Expansive TSO AoE · heals via God Tree`,
   },
+  pain: {
+    summary: 'Leader of the Akatsuki wielding the Rinnegan, Almighty Push, Universal Pull, the Six Paths, and Planetary Devastation.',
+    playstyle: 'Mythic Control · 3-Form Boss',
+    skill1Desc: 'Almighty Push (Shinra Tensei): radial gravity shockwave blasting back nearby enemies and reflecting projectiles.',
+    skill1Hits: () => `Radial blast + projectile reflect`,
+    skill2Desc: 'Universal Pull (Banshō Ten’in): yanks the enemy straight to Pain and impales them with black chakra receiver rods.',
+    skill2Hits: () => `Pull + rod impale stun`,
+    summonDesc: 'Summoning: Giant Multi-Headed Dog rushes across the arena biting enemies with heavy multi-hit knockback.',
+    summonEffect: 'Charging Hound Rush',
+    summonNumbers: () => `Fast cross-arena rush`,
+    domainDesc: 'Base: Chakra Receiver Combo (4-hit rod strike slowing enemy CDs) · Form 1 (LV 8): Six Paths Formation (Asura Missiles, Preta Absorption, Human Soul Rip, Super Almighty Push) · Final (LV 15): Chibaku Tensei, King of Hell Revival, Asura Laser Cannon & Six Paths Cataclysm.',
+    domainMechanics: [
+      'Form 1 unlocks at LV 8 · Final Form unlocks at LV 15',
+      'Asura Laser Cannon is Beam Clash eligible',
+      'Preta Path absorbs projectiles into HP & King of Hell clears debuffs',
+    ],
+    domainNumbers: () => `295 Cataclysm AoE · Chibaku slam & heal`,
+  },
 };
 
 export function framesToSec(frames: number): string {

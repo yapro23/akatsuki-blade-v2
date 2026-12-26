@@ -20,6 +20,7 @@ import {
   getLevelDmgMult,
   getLevelHpMult,
   getLevelUpgradeCost,
+  getRaidForFighter,
   MAX_FIGHTER_LEVEL,
   PersistentStats,
   RARITY_META,
@@ -110,7 +111,7 @@ export function CharactersScreen({
               Characters
             </h1>
             <p className="text-[10px] text-slate-400 tracking-wide mt-0.5">
-              Upgrade HP, damage &amp; unlock forms (LV 5/10 · Kenjaku &amp; Kaguya LV 8/15) · Extra Abilities &amp; Titles
+              Upgrade HP, damage &amp; unlock forms (LV 5/10 · Kenjaku, Kaguya &amp; Pain LV 8/15) · Extra Abilities &amp; Titles
             </p>
           </div>
         </div>
@@ -180,6 +181,7 @@ export function CharactersScreen({
               const r = RARITY_META[f.rarity];
               const isSelected = f.id === fighter.id;
               const hasExtra = (stats.extraUnlocked[f.id] ?? []).length > 0;
+              const raidSource = !owned ? getRaidForFighter(f.id) : null;
               return (
                 <button
                   key={f.id}
@@ -196,8 +198,13 @@ export function CharactersScreen({
                   <div className="relative w-full aspect-square rounded-lg overflow-hidden bg-slate-950 flex items-center justify-center">
                     <PixelCanvasPortrait fighterId={f.id} size={62} />
                     {!owned && (
-                      <div className="absolute inset-0 bg-black/55 flex items-center justify-center">
-                        <Lock className="h-4 w-4 text-slate-300" />
+                      <div className="absolute inset-0 bg-black/55 flex flex-col items-center justify-center gap-1">
+                        <Lock className={`h-4 w-4 ${raidSource ? 'text-rose-300' : 'text-slate-300'}`} />
+                        {raidSource && (
+                          <span className="rounded px-1 py-0.5 text-[6px] font-black uppercase bg-rose-600/90 text-white leading-none">
+                            RAID
+                          </span>
+                        )}
                       </div>
                     )}
                     {owned && (
@@ -306,18 +313,39 @@ export function CharactersScreen({
 
             {/* Upgrade Action */}
             {!isOwned ? (
-              <div className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/5 px-3 py-2">
-                <span className="text-xs text-slate-300 flex items-center gap-1.5">
-                  <Lock className="h-3.5 w-3.5" /> Summon in Packs to unlock
-                </span>
-                <button
-                  type="button"
-                  onClick={onOpenPacks}
-                  className="rounded-md bg-sky-500/25 hover:bg-sky-500/35 border border-sky-400/50 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-sky-100 cursor-pointer"
-                >
-                  Open Packs
-                </button>
-              </div>
+              (() => {
+                const unlockRaid = getRaidForFighter(fighter.id);
+                if (unlockRaid) {
+                  return (
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-rose-400/30 bg-rose-950/35 px-3 py-2">
+                      <span className="text-xs text-rose-200 flex items-center gap-1.5">
+                        <Lock className="h-3.5 w-3.5 shrink-0" /> Raid Only · Clear &ldquo;{unlockRaid.title}&rdquo;
+                      </span>
+                      <button
+                        type="button"
+                        onClick={onOpenRaid}
+                        className="shrink-0 rounded-md bg-rose-500/25 hover:bg-rose-500/35 border border-rose-400/50 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-rose-100 cursor-pointer"
+                      >
+                        Go to Raids
+                      </button>
+                    </div>
+                  );
+                }
+                return (
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/5 px-3 py-2">
+                    <span className="text-xs text-slate-300 flex items-center gap-1.5">
+                      <Lock className="h-3.5 w-3.5" /> Summon in Packs to unlock
+                    </span>
+                    <button
+                      type="button"
+                      onClick={onOpenPacks}
+                      className="rounded-md bg-sky-500/25 hover:bg-sky-500/35 border border-sky-400/50 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-sky-100 cursor-pointer"
+                    >
+                      Open Packs
+                    </button>
+                  </div>
+                );
+              })()
             ) : isMaxLevel ? (
               <div className="rounded-lg border border-amber-400/40 bg-amber-500/15 px-3 py-2 text-center text-xs font-black uppercase tracking-wider text-amber-200">
                 Max Level Reached
@@ -429,6 +457,7 @@ export function CharactersScreen({
                   <div><span className="text-rose-300 font-semibold">Arising Igris</span> · <span className="text-white">Sung Jin-Woo</span> → Summon Igris (Key 5)</div>
                   <div><span className="text-orange-300 font-semibold">Taming Kurama</span> · <span className="text-white">Naruto</span> → Kurama Link Mode (LV 15 Form)</div>
                   <div><span className="text-purple-300 font-semibold">The Shibuya Incident</span> · <span className="text-white">JJK Fighters</span> → Kenjaku + &quot;Special Grade&quot; Title</div>
+                  <div><span className="text-violet-300 font-semibold">The Destruction of Konoha</span> · <span className="text-white">Any Fighter</span> → Pain + &quot;God of Amegakure&quot; Title</div>
                 </div>
               </div>
             ) : (
